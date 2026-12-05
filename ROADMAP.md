@@ -24,20 +24,24 @@ pondlet is pre-alpha. The source is public; no release is published.
 | 13 | The page in every window: a screenshot tool kept in the repository (themes, seven window sizes, the main views), the light theme, a 360 px and a short window made right, and the wide-screen pass of Next 6 (one root size that grows with the window, type and spacing in `rem`, terminals scaled up to 1.5x, a readable measure for prose) | built and accepted (snapshot `step13-accepted`) |
 | 14 | The fixes from the review of the whole tree (three read-only reviewers, 32 findings): the page's session no longer rests on a cookie that every loopback port receives; the screen model cannot be panicked by an agent's output; a torn `mail.jsonl` line no longer breaks `up`; event hooks get the integrity check before every run and the digest becomes SHA-256; the loop guard's rule; start, stop and scope gaps in the daemon | built and accepted (snapshot `step14-accepted`) |
 | 15 | The fixes from the audit of the documents against the binary (24 findings): `deliver = "unconfirmed"` presses Enter into a program that echoes what is typed, and a waiting delivery is tried again by itself; `mod update` turns event hooks off when a mod's files changed; the `review-team` template's lead may do what its role text tells it to; and the documents' wrong facts | built and accepted (snapshot `step15-accepted`) |
-| 16 | The top agent steps in on a loop (the owner's decision of 2026-12-05: keep the loop rule, let the top agent deal with it): the loop guard holds the message instead of ending the run, the run waits on the top agent (an agent CLI told through its prompt, the conductor through a `loop` trigger), which lets it through once (`run let-through`), sends another instruction or stops the run (`run stop --reason`); the person when it cannot or does not, within a bound; shown in `run status`, `run log`, `ls`, the TUI and the page (design 6.3, 6.4) | being built in `../pondlet-wp23` (branch `wp/top-agent-steps-in`) |
+| 16 | The top agent steps in on a loop (the owner's decision of 2026-12-05: keep the loop rule, let the top agent deal with it): the loop guard holds the message instead of ending the run, the run waits on the top agent (an agent CLI told through its prompt, the conductor through a `loop` trigger), which lets it through once (`run let-through`), sends another instruction or stops the run (`run stop --reason`); the person when it cannot or does not, within a bound; shown in `run status`, `run log`, `ls`, the TUI and the page (design 6.3, 6.4) | built and accepted: operated by hand with three shells standing in for agents (the top agent lets a loop through once, the same loop again goes to the person, a worker is refused, a silent top agent's run goes to the person after the bound and finishes once the person lets it through) |
+| 17 | What the first run with a real Codex CLI turned up (2026-12-05), and what a public repository needs: an agent's program is found the way a Windows shell finds it (`run = ["codex"]` failed with os error 193 where a folder on `PATH` holds both an extensionless script and `codex.exe`); a `.gitattributes` so a clone on Windows gets the bytes the tests compare; the second line of a held run's status reads as a sentence; whether Codex's `notify` arriving twice after one turn matters | being built in `../pondlet-wp24` |
 
 Steps 5, 6 (TUI and layouts) and 8 were built side by side from `step4-accepted` and merged
 three-way into this tree; so were the polish package (both halves) and step 9a (built from
 `step5-accepted`, merged onto `polished-568`).
 
-**Now: step 16** is being built in `../pondlet-wp23` (the top agent steps in on a loop; see the
-table). Apart from it, everything that could be done without the owner is done and
-accepted through step 15. Each item in Next needs him: the real coding agents (never started
-here), a hands-on pass of the TUI, a mod fetched from GitHub, the decisions left open by the
-review and audit fixes (below, "Later, noted while building steps 13 to 15"), when to commit,
-and when the website starts.
+**Now: step 17** is being built in `../pondlet-wp24` (see the table). The owner answered the
+open questions on 2026-12-05: the decisions made while he was away stand, the source is public
+(no release), Codex may be started for simple tests inside the workspace folder, and the website
+has started (`../pondlet-website`).
 
-**Last: step 15** (accepted) - an audit of every document against the built binary
+**Last: step 16** (accepted) - the top agent steps in on a loop. The loop guard holds the
+message instead of ending the run; the run waits on the top agent, then on the person.
+Not seen: an agent CLI as top agent acting on the notice by itself (stand-in shells were typed
+into by hand), and the conductor path outside the tests.
+
+**Before it: step 15** (accepted) - an audit of every document against the built binary
 (24 findings; no command or flag was documented and missing) and its fixes. `deliver =
 "unconfirmed"` now presses Enter into a program that echoes what is typed and tries a waiting
 delivery again by itself (seen with two real shells: the briefing goes in after `up` with no
@@ -81,7 +85,12 @@ why an agent has no hooks; `m` on the conductor writes to its brain during a run
 
 **Next**, in this order where one depends on another:
 
-1. **The real-CLI checks of each hook door** - only the owner can run them (they start a real
+1. **The real-CLI checks of each hook door** - *Codex was checked on 2026-12-05 (0.171.0, two
+   agents: the `notify` door sets `done`, a team without hooks reads Codex's own terminal
+   signals, briefing and messages are typed and submitted, the answers are the ones asked for,
+   Codex's own settings file is byte for byte as before). `pondlet report` called by Codex
+   itself and a workflow with real agents are not seen yet.* The other tools remain:
+   only the owner can run them (they start a real
    agent CLI and spend its quota): per tool, the hook fires, `pondlet hook` exits 0 quietly, the
    turn is not altered, and the final message arrives (see "Still to find out").
 2. **The hands-on TUI check in a real terminal**: `pondlet tui` operated by a person in Windows
