@@ -623,6 +623,18 @@ first-run dialog would swallow it), so delivery follows one rule:
    late and takes an Enter read within 120 ms of other input as a line break (F) - it submits;
    one that reads 12 s late - the person is told, and Enter is pressed when its screen shows
    the text. On the base the menu stand-ins get the Enter and the late one a line break.
+   **Which F was: the load, not Codex 0.174.0.** (1) Codex's paste-burst constants are the same
+   in 0.171.0 and 0.174.0 (`PASTE_ENTER_SUPPRESS_WINDOW` 120 ms, Windows idle timeout 60 ms; read
+   at both tags). (2) With the real Codex 0.174.0 and this rule (2026-12-05, three runs, two agents
+   each, ten one-line messages): the text showed 146 and 155 ms after it was typed on a quiet
+   machine, 179 and 185 ms during a release build, 108 to 163 ms during three test suites; every
+   message was submitted and answered. The old rule pressed Enter 150 ms after the write when
+   nothing was printed by then, so whenever Codex took longer than 150 ms to draw the text - as
+   it did under load - the Enter reached it before it had taken in the text, inside the window,
+   and became a line break; on a quiet machine Codex drew just inside 150 ms, and the Enter waited
+   for that output to go quiet, which is why the same flow had worked. (3) A stand-in that stalls
+   on its input and then reads the backlog at once reproduces it on the base and not with this
+   rule.
    *(polish)* Steps 3 and 4 are **one unit** with respect to every other writer to the same
    terminal: what a person attached or `send --raw` types between the paste and its Enter is
    held and written right after that Enter, so it is never glued onto the delivered message
