@@ -282,7 +282,7 @@ max_agents = 8                    # optional cap on agents added at run time; 0 
 
 [[agent]]
 name = "lead"                     # ^[a-z0-9][a-z0-9_-]{0,31}$
-run = ["claude"]                  # exact argv; no shell (a .cmd/.bat: 6.2)
+run = ["claude"]                  # exact argv; no shell
 role = "roles/lead.md"            # standing role; a path, or inline `role_text`
 model = "anthropic/claude-opus-5-5"   # optional provider-neutral hint
 
