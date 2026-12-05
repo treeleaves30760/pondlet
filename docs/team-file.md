@@ -117,7 +117,7 @@ only - `conductor` (the built-in top agent).
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `name` | string | required | The agent's name. |
-| `run` | array of strings | - | The exact command line: the program, then its arguments. No shell; the program is looked up on the agent's `PATH`: the daemon's `PATH`, with the daemon's own folder put in front when that `PATH` would not find this `pondlet` first ([concepts.md](concepts.md#agents)). |
+| `run` | array of strings | - | The exact command line: the program, then its arguments. No shell; the program is looked up on the agent's `PATH`: the daemon's `PATH`, with the daemon's own folder put in front when that `PATH` would not find this `pondlet` first ([concepts.md](concepts.md#agents)). On Windows it is looked up as `cmd.exe` does: in each folder, the name with each `PATHEXT` extension (`.COM;.EXE;.BAT;.CMD` by default), so `"codex"` finds `codex.exe` and never the extensionless `codex` script beside it; a name with a path in it is taken as given. A `.cmd` or `.bat` found this way runs through `cmd.exe`, with every argument quoted for it ([troubleshooting.md](troubleshooting.md#an-agent-ended-right-after-it-started)). |
 | `launcher` | string | - | A program that builds the command line. The one built is `"alc"` ([below](#the-alc-launcher)). Goes with `launch`. |
 | `launch` | table | - | The launcher's parameters. |
 | `conductor` | table | - | Makes the root the built-in top agent, which the daemon runs itself ([below](#conductor-the-built-in-top-agent)). Root only. |

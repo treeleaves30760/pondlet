@@ -230,6 +230,50 @@ impl Drop for PtyBackend {
     }
 }
 
+/// A variable to set for the program, beyond the spec's.
+type ExtraVar = Option<(String, String)>;
+
+/// *(Windows)* The argument vector to start for `spec`: its program found
+/// as a shell finds it, in the `PATH` and `PATHEXT` it will be started with
+/// (see [`crate::program`]); a batch file is run by `cmd.exe`, its command
+/// line in the variable returned with it. The spec's own `argv` is what the
+/// terminal reports.
+#[cfg(windows)]
+fn program_argv(spec: &TerminalSpec) -> Result<(Vec<String>, ExtraVar), BackendError> {
+    use crate::program::{self, Found};
+    let name = &spec.argv[0];
+    let cannot = |why: String| BackendError::Spawn(format!("cannot start {name:?}: {why}"));
+    let found = program::resolve(
+        name,
+        &spec.cwd,
+        program::lookup(&spec.env, "PATH").as_deref(),
+        program::lookup(&spec.env, "PATHEXT").as_deref(),
+    )
+    .map_err(cannot)?;
+    match found {
+        Found::Direct(path) => {
+            let mut argv = spec.argv.clone();
+            argv[0] = path.to_string_lossy().into_owned();
+            Ok((argv, None))
+        }
+        Found::Batch(script) => {
+            let line = program::batch_line(&script, &spec.argv[1..]).map_err(cannot)?;
+            Ok((
+                program::batch_argv(&program::command_interpreter()),
+                Some((program::batch_line_var(), line)),
+            ))
+        }
+    }
+}
+
+/// *(Unix)* The spec's own argument vector: `portable-pty` searches `PATH`
+/// as `execvp` does.
+#[cfg(not(windows))]
+#[allow(clippy::unnecessary_wraps)]
+fn program_argv(spec: &TerminalSpec) -> Result<(Vec<String>, ExtraVar), BackendError> {
+    Ok((spec.argv.clone(), None))
+}
+
 fn pty_size(size: Size) -> PtySize {
     PtySize {
         rows: size.rows,
@@ -264,7 +308,8 @@ impl Backend for PtyBackend {
         let pair = native_pty_system()
             .openpty(pty_size(spec.size))
             .map_err(|error| BackendError::Failed(format!("cannot open a PTY: {error:#}")))?;
-        let mut command = CommandBuilder::from_argv(spec.argv.iter().map(OsString::from).collect());
+        let (argv, batch) = program_argv(spec)?;
+        let mut command = CommandBuilder::from_argv(argv.iter().map(OsString::from).collect());
         // Exactly this process's environment plus the spec's variables:
         // portable-pty's default base environment also folds in values from
         // elsewhere (the registry, on Windows), which would make the child's
@@ -275,6 +320,9 @@ impl Backend for PtyBackend {
         }
         for (key, value) in &spec.env {
             command.env(key, value);
+        }
+        if let Some((key, line)) = &batch {
+            command.env(key, line);
         }
         command.cwd(&spec.cwd);
         let mut child = pair.slave.spawn_command(command).map_err(|error| {

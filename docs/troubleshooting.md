@@ -54,6 +54,21 @@ daemon's `PATH`, or it needs an argument. The daemon's `PATH` is that of the com
 started it; `pondlet serve restart` from a shell with the right `PATH` fixes that (it stops every
 agent; `pondlet up` brings them back).
 
+When the program cannot be started at all, `up` says `cannot start "<program>": ...`, and on
+Windows says where it looked:
+
+```text
+cannot start "codex": it is not on PATH: looked for codex.COM, codex.EXE, codex.BAT, codex.CMD in each of 12 folders: ...
+```
+
+On Windows the program is found as `cmd.exe` finds it: in each `PATH` folder, the name with each
+`PATHEXT` extension in order. An extensionless file (the `codex` script that npm or mise put next
+to `codex.exe`) is never taken unless `run` names it by its path. A first match with another
+`PATHEXT` extension (`.js`, say) is refused: put its interpreter first in `run`. A `.cmd` or
+`.bat` runs through `cmd.exe`; an argument with a line break cannot reach one intact and is
+refused, and Ctrl+C in its terminal asks "Terminate batch job (Y/N)?" - name the `.exe` instead
+where there is one.
+
 ## `pondlet report` fails inside an agent
 
 ```text

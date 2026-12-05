@@ -78,8 +78,10 @@ impl Default for Size {
 
 /// Exactly what to start. `env` is set on top of the backend's own
 /// environment and nothing else is added; `argv[0]` is the program, found on
-/// `PATH` the way the platform finds programs, and nothing goes through a
-/// shell.
+/// the `PATH` it is started with the way the platform's shell finds programs
+/// (on Windows, with `PATHEXT`'s extensions), and nothing goes through a
+/// shell - except, on Windows, a `.cmd` or `.bat` program, which only
+/// `cmd.exe` can run (its arguments quoted for it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSpec {
     pub argv: Vec<String>,

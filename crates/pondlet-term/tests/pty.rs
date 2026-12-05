@@ -44,6 +44,7 @@ mod stub {
             "tree" => tree(),
             "orphan" => orphan(),
             "sleep" => sleep_forever(),
+            "args" => args(),
             "exit7" => {
                 say("BYE");
                 std::process::exit(7);
@@ -65,6 +66,20 @@ mod stub {
         let mut out = std::io::stdout().lock();
         let _ = out.write_all(bytes);
         let _ = out.flush();
+    }
+
+    /// Says each of its arguments on a line of its own, whether the batch
+    /// file's variable reached it, then waits for a line and exits.
+    fn args() -> ! {
+        for arg in std::env::args().skip(1) {
+            say(&format!("ARG:{arg}|"));
+        }
+        let leaked = std::env::var_os(pondlet_core::env_var("BATCH_LINE")).is_some();
+        say(&format!("LEAKED:{leaked}"));
+        say("ARGS-END");
+        let mut line = String::new();
+        let _ = std::io::stdin().lock().read_line(&mut line);
+        std::process::exit(0)
     }
 
     fn sleep_forever() -> ! {
@@ -587,6 +602,168 @@ fn dropping_the_backend_kills_its_terminals() {
     assert_gone(info.pid.unwrap());
 }
 
+// ------------------------------------------- finding the program (Windows)
+
+/// A folder for `tool`-named stand-ins, put first on the `PATH` of the
+/// terminals started from it.
+#[cfg(windows)]
+struct Tools {
+    dir: tempfile::TempDir,
+}
+
+#[cfg(windows)]
+impl Tools {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn path(&self, name: &str) -> std::path::PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// An extensionless script, as npm and mise put next to a program.
+    fn script(&self) {
+        std::fs::write(self.path("tool"), b"#!/bin/sh\nexec tool.exe \"$@\"\n").unwrap();
+    }
+
+    /// A real executable: a copy of the stub (this test program).
+    fn exe(&self) {
+        std::fs::copy(std::env::current_exe().unwrap(), self.path("tool.exe")).unwrap();
+    }
+
+    /// A batch file that runs the stub with `via-cmd` and its own arguments.
+    fn cmd(&self) {
+        let exe = std::env::current_exe().unwrap();
+        let body = format!("@\"{}\" via-cmd %*\r\n", exe.display());
+        std::fs::write(self.path("tool.cmd"), body).unwrap();
+    }
+
+    fn spec(&self, argv: &[&str], pathext: Option<&str>) -> TerminalSpec {
+        let mut env = vec![
+            (stub_var(), "args".to_owned()),
+            ("PATH".to_owned(), self.dir.path().display().to_string()),
+        ];
+        if let Some(pathext) = pathext {
+            env.push(("PATHEXT".to_owned(), pathext.to_owned()));
+        }
+        TerminalSpec {
+            argv: argv.iter().map(|arg| (*arg).to_owned()).collect(),
+            cwd: std::env::temp_dir(),
+            env,
+            size: Size::new(400, 50),
+        }
+    }
+}
+
+/// Starts `spec`, returns the arguments the stub received and whether the
+/// batch variable reached it, and ends the terminal.
+#[cfg(windows)]
+fn received(spec: &TerminalSpec) -> (Vec<String>, bool) {
+    let backend = PtyBackend::new();
+    let events = backend.events().unwrap();
+    let info = backend.create(spec).expect("create");
+    assert_eq!(
+        info.argv, spec.argv,
+        "the terminal reports the argv as given"
+    );
+    let stream = backend.subscribe(&info.id).unwrap();
+    let mut seen = Vec::new();
+    let text = read_until(&stream, &mut seen, "ARGS-END");
+    let args = text
+        .match_indices("ARG:")
+        .map(|(at, _)| {
+            let rest = &text[at + 4..];
+            rest[..rest.find("|\r").expect("an argument's end")].to_owned()
+        })
+        .collect();
+    let leaked = text.contains("LEAKED:true");
+    backend.send(&info.id, b"\r").unwrap();
+    removed(&events, &info.id);
+    assert_gone(info.pid.unwrap());
+    assert!(backend.shutdown(SLOW));
+    (args, leaked)
+}
+
+/// The cause of "%1 is not a valid Win32 application" with `run =
+/// ["codex"]`: the folder holds `codex` (a script) and `codex.exe`.
+#[cfg(windows)]
+fn a_bare_name_finds_the_program_not_the_script() {
+    let tools = Tools::new();
+    tools.script();
+    tools.exe();
+    let (args, _) = received(&tools.spec(&["tool", "one", "two words"], None));
+    assert_eq!(args, ["one", "two words"]);
+}
+
+#[cfg(windows)]
+fn a_batch_file_receives_its_arguments_intact() {
+    let tools = Tools::new();
+    tools.cmd();
+    let sent = [
+        "plain",
+        "two words",
+        "a&b",
+        "50%",
+        "%PATH%",
+        "!v!",
+        "x|y<z>w^",
+        r#"say "hi""#,
+        r"C:\dir\",
+        "",
+    ];
+    let mut argv = vec!["tool"];
+    argv.extend(sent);
+    let (args, leaked) = received(&tools.spec(&argv, None));
+    let mut expected = vec!["via-cmd"];
+    expected.extend(sent);
+    assert_eq!(args, expected);
+    assert!(!leaked, "the batch line's variable reached the program");
+}
+
+#[cfg(windows)]
+fn pathext_order_is_respected() {
+    let tools = Tools::new();
+    tools.exe();
+    tools.cmd();
+    let (args, _) = received(&tools.spec(&["tool", "x"], None));
+    assert_eq!(args, ["x"], "default PATHEXT: .EXE before .CMD");
+    let (args, _) = received(&tools.spec(&["tool", "x"], Some(".CMD;.EXE")));
+    assert_eq!(args, ["via-cmd", "x"], "PATHEXT=.CMD;.EXE");
+}
+
+#[cfg(windows)]
+fn a_name_with_a_path_is_taken_as_given() {
+    let tools = Tools::new();
+    tools.script();
+    tools.exe();
+    let backend = PtyBackend::new();
+    // The script itself, named by its path: started as given, and refused
+    // by Windows - not swapped for `tool.exe`.
+    let script = tools.path("tool").display().to_string();
+    let Err(BackendError::Spawn(error)) = backend.create(&tools.spec(&[&script], None)) else {
+        panic!("a script named by its path was started");
+    };
+    assert!(error.contains("193") || error.contains("Win32"), "{error}");
+    // The program, named by its path.
+    let exe = tools.path("tool.exe").display().to_string();
+    let (args, _) = received(&tools.spec(&[&exe, "z"], None));
+    assert_eq!(args, ["z"]);
+    // Nothing found: the error names what was searched.
+    let Err(BackendError::Spawn(error)) = backend.create(&tools.spec(&["no-such-tool"], None))
+    else {
+        panic!("a missing program was started");
+    };
+    let folder = tools.dir.path().display().to_string();
+    assert!(
+        error.contains("no-such-tool.EXE") && error.contains(&folder),
+        "{error}"
+    );
+    assert!(backend.list().unwrap().is_empty());
+    assert!(backend.shutdown(SLOW));
+}
+
 // ---------------------------------------------------------------- runner
 
 type Test = (&'static str, fn());
@@ -617,6 +794,23 @@ const PARALLEL: &[Test] = &[
     (
         "dropping_the_backend_kills_its_terminals",
         dropping_the_backend_kills_its_terminals,
+    ),
+    #[cfg(windows)]
+    (
+        "a_bare_name_finds_the_program_not_the_script",
+        a_bare_name_finds_the_program_not_the_script,
+    ),
+    #[cfg(windows)]
+    (
+        "a_batch_file_receives_its_arguments_intact",
+        a_batch_file_receives_its_arguments_intact,
+    ),
+    #[cfg(windows)]
+    ("pathext_order_is_respected", pathext_order_is_respected),
+    #[cfg(windows)]
+    (
+        "a_name_with_a_path_is_taken_as_given",
+        a_name_with_a_path_is_taken_as_given,
     ),
 ];
 

@@ -129,6 +129,8 @@ A test in the core asserts that none of its sources names `alc` or `pairmux`.
   `kt` launchers only build an argv.
 - **`Backend`** — create (exact argv, cwd, env, size), a raw byte stream, send bytes, resize,
   kill the process tree, list, events; capability flags for the optional parts. No process per call.
+  *(step 17)* The built-in backend finds `argv[0]` as a shell does (6.2, "Finding the agent's
+  program"); the argv it reports is the one it was given.
 - **`StateSource`** — `{agent, state, message?, source, at}`; precedence `hook` > `report` >
   `osc` (OSC 7501) > `backend` > `activity`. Authoritative sources are not overridden by weaker
   ones; `done` → `idle` once seen; a self-reported `blocked` holds until answered.
@@ -280,7 +282,7 @@ max_agents = 8                    # optional cap on agents added at run time; 0 
 
 [[agent]]
 name = "lead"                     # ^[a-z0-9][a-z0-9_-]{0,31}$
-run = ["claude"]                  # exact argv; no shell
+run = ["claude"]                  # exact argv; no shell (a .cmd/.bat: 6.2)
 role = "roles/lead.md"            # standing role; a path, or inline `role_text`
 model = "anthropic/claude-opus-5-5"   # optional provider-neutral hint
 
@@ -767,6 +769,37 @@ folder in front, a program in that folder with the same name as another one late
 first. Tested in `crates/pondlet/tests/topology.rs` with a stub agent that runs `pondlet
 report` by name, one test per case: `a_path_that_finds_this_pondlet_is_left_alone` (1),
 `an_agent_finds_pondlet_without_it_on_the_path` (2), `another_pondlet_first_is_overtaken` (3).
+
+*(step 17)* **Finding the agent's program.** `run = ["codex"]` failed on Windows with `%1 is not
+a valid Win32 application (os error 193)`: a folder on `PATH` (mise's shims; npm's global folder
+is the same) holds both `codex`, an extensionless script for Unix shells, and `codex.exe`, and
+`portable-pty` takes the bare name in a folder before trying any extension. The built-in backend
+now finds `argv[0]` itself, as `cmd.exe` does, in the `PATH` and `PATHEXT` the program will be
+started with (the spec's `env` - the team file's, the launch's, the daemon's `PATH` change above -
+else the daemon's own), with no process: each `PATH` folder in order (a relative one taken from
+the agent's `cwd`); in each, the name with each `PATHEXT` extension in order (default
+`.COM;.EXE;.BAT;.CMD`), or the name itself when it already ends in one of them. A file without
+such an extension is never taken. A name with a path in it (`\`, `/` or `:`) is taken as given,
+relative to the agent's `cwd`, and only when that file does not exist is each extension added.
+A first match that is neither `.exe`/`.com` nor `.bat`/`.cmd` (another `PATHEXT` entry, such as
+`.JS`) is refused, not skipped: the shell would run it, so a later match is not what was meant.
+Nothing found: the error names the extensions looked for and every folder searched. A `.cmd` or
+`.bat` (npm's shims) is run by `cmd.exe` from the system folder - `cmd.exe /d /e:ON /v:OFF /c` -
+and is the one exception to "never a shell string" (9.2): the arguments are quoted as Rust's
+standard library quotes them for a batch file since CVE-2024-24576 (each argument with anything
+but letters, digits and `#$*+-./:?@\_` in double quotes, `"` doubled; one with a line break is
+refused with a message saying to start the program it runs directly), and the line reaches
+`cmd.exe` in the variable `PONDLET_BATCH_LINE`, which `cmd.exe` expands once and clears before
+it runs the line: expanded text is not expanded again, so `%` arrives as typed, and `&`, `|`,
+`^` stay inside their quotes. Ctrl+C in a batch file's terminal is `cmd.exe`'s "Terminate batch
+job (Y/N)?", so `codex.exe` is better than `codex.cmd` where both exist. The terminal still
+reports the argv as written, and which tool an agent is (for hooks) still comes from the file
+name in it (`run = ["codex"]` is `codex`). Unix is unchanged (`execvp`'s search). Tested in
+`crates/pondlet-term/tests/pty.rs` with copies of the stub program and a `.cmd` stand-in:
+`a_bare_name_finds_the_program_not_the_script`, `a_batch_file_receives_its_arguments_intact`
+(spaces, `&`, `%`, `%PATH%`, `!`, `|<>^`, quotes, a trailing `\`, an empty argument),
+`pathext_order_is_respected`, `a_name_with_a_path_is_taken_as_given`; and the search alone in
+`crates/pondlet-term/src/program.rs`.
 
 ### 6.3 The top agent, two ways
 
@@ -1922,7 +1955,9 @@ member can be privileged; the loader does not read the key.
 
 1. The name appears in: crate and binary names, one `pub const APP` in the core, and what is
    derived from it (team file name, env prefix, config dir).
-2. Every subprocess takes an argument vector, never a shell string.
+2. Every subprocess takes an argument vector, never a shell string. *(step 17)* The one
+   exception: an agent's `run` that names a `.cmd` or `.bat` file, which only `cmd.exe` can run
+   (6.2, "Finding the agent's program").
 3. Every path from a client is canonicalised and confined before use.
 4. Tests never touch the real config dir, never leave a process behind, never need a real
    agent CLI (stub binaries).
