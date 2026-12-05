@@ -211,7 +211,9 @@ Put a message in an agent's inbox, or post on a channel (`"#name"`: every listen
 it; in double quotes, because a bare `#` starts a comment in sh and PowerShell, and single quotes
 are not quotes in cmd.exe). `--channel name` is the same post with nothing to quote: every word
 after it is the message. The delivery rule types it when the agent is free ([concepts.md](concepts.md#inbox-messages-and-the-delivery-rule)).
-Your `send` also resumes a run that waits on you.
+Your `send` also resumes a run that waits on you. While a run is held by the loop guard
+([concepts.md](concepts.md#workflows-and-runs)), your `send` - or the top agent's, while the run
+waits on it - goes on with it: the held message is dropped and yours is the next instruction.
 
 During a workflow run, `pondlet send <conductor> "<text>"` hands your text to the built-in top
 agent's brain ([top-agent.md](top-agent.md#talking-to-the-conductor)).
@@ -432,8 +434,27 @@ run-ajeq8d95  review  running
 
 Stop a run: the agents stay up and idle, and the run's waiting mail is cancelled.
 
+| Flag | What it does |
+|---|---|
+| `--reason <TEXT>` | Why: kept in how the run ended (`stopped by lead: <reason>`). |
+
 ```console
 $ pondlet run stop run-c3kh1z86
+$ pondlet run stop --reason "the reviewer keeps asking for the same change"
+```
+
+### `pondlet run let-through`
+
+A run the loop guard held (the same text from the same sender to the same agent twice) goes on,
+and the held message is typed once more - a round, like every delivery. Only the person and the
+team's top agent may, the top agent only while the run waits on it; anyone else is `refused`
+(the top-agent rule). The same loop coming back after that goes to you, not to the top agent.
+Instead of letting it through you can send another instruction (`pondlet send`; the held
+message is dropped) or stop the run (`pondlet run stop --reason "<why>"`).
+
+```console
+$ pondlet run let-through
+run-c3kh1z86 goes on; the held message is typed once more (a round)
 ```
 
 ### `pondlet run log`

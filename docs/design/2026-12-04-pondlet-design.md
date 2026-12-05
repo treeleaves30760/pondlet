@@ -466,7 +466,7 @@ every credential at its hello, so a mod cannot reach `mod-run` through the page 
 | `screens` | `peek`, `preview`, *(merge)* `screen`: what an agent's terminal shows |
 | `board:write` | `board write/append` |
 | `send` | `send` to an agent or a `#channel` (as the user would: the delivery rule still applies) |
-| `runs` | `run start` (with `send`: see below), `run stop` |
+| `runs` | `run start` (with `send`: see below), `run stop`; *(wp23)* not `run let-through`, which no mod may do (the top-agent rule, 6.4) |
 | `agents` | `agent add`, `agent rm`, `agent stop`, `agent start` |
 
 *(step 4)* The verbs added at this step fall under the same rules: `agent start` is decided as
@@ -831,7 +831,10 @@ report` by name, one test per case: `a_path_that_finds_this_pondlet_is_left_alon
      routes goes to the user and the run shows "waiting on you"; the run finishes when anything
      reaches `finish`; `max_rounds` counts deliveries and `timeout` is wall-clock; the same
      text from the same sender typed into the same agent twice ends the run as `out-of-rounds`
-     (a loop guard; *(fixes, wp20b)* keyed on sender, recipient and text - 6.4).
+     (a loop guard; *(fixes, wp20b)* keyed on sender, recipient and text - 6.4). *(wp23)* No
+     longer ends it: the message is held and the run waits on the top agent, then on the
+     person (6.4, "A loop is handed to the top agent"); a conductor without a brain cannot
+     step in, so its runs go to the person.
    - *With a brain* (`brain = ["claude", "-p"]` — any agent CLI's one-shot mode, as an argv) it
      is consulted only when a report arrives that no wire routes, or the run has stalled (every
      agent idle, nothing in flight) - *(polish)* or the user writes to it during a run.
@@ -922,6 +925,18 @@ report` by name, one test per case: `a_path_that_finds_this_pondlet_is_left_alon
    - **The brain's loop guard.** The same actions twice in a row on an unchanged situation — the
      same trigger (kind, sender, text) and the same roster (each agent's state and waiting mail)
      — end the run `out-of-rounds`. The delivery loop guard (6.4) still holds for its messages.
+   - *(wp23)* **A loop is the brain's trigger.** When the delivery loop guard holds a message
+     and the conductor is the top agent that can step in (6.4), the brain is asked with
+     `trigger {kind: loop, from, to, text, truncated, bytes, note}` (the note says what was
+     held and what each decision does). No new decision: a `send` is another instruction - the
+     run goes on and the held message is dropped (a `resumed` record, `how`: "sent another
+     instruction…"); `finish` ends the run; `ask_human` hands the run to the person with the
+     question; a decision of only `wait`, or of only refused actions, hands it to the person
+     too ("did not act on it"). Letting the same words through once needs no decision of its
+     own: the brain can `send` them itself, which is a different sender and so no loop; adding
+     a `let_through` action would have been a second way to do the same thing. A brain that
+     gives no usable reply twice sets the run `blocked` as before, and the held run goes to the
+     person with it.
    - **The process.** One per call, started on a thread of its own, never on a request's path:
      the argv as written (no shell), in the conductor's `cwd`, without the daemon's agent
      credential in its environment, with no console window on Windows and in a process group of
@@ -978,10 +993,66 @@ retry never trips the guard on itself. The `out-of-rounds` reason names both:
 (recipient, text), and the round was counted before anything was written: two workers' "done"
 ended runs, and a failed write's retry ended the run on its own text. Pinned in
 `crates/pondlet/tests/topology.rs` (`the_loop_guard_keys_on_the_sender`) and `run.rs`'s tests.
+*(wp23)* The guard's key and what it checks are unchanged; what happens when it trips is not
+`out-of-rounds` any more - see the next paragraph. Outside a workflow run there is no guard at
+all (it counts a run's deliveries; a team without a run is not affected).
+
+*(wp23, the owner's decision of 2026-12-05: "keep the loop rule, but the top agent should be
+able to step in and deal with it")* **A loop is handed to the top agent.** When the guard
+trips, the delivery is not made and the run is **held**: it stops moving - none of its mail is
+typed into anyone but the top agent it waits on - and keeps what was refused (the message,
+still waiting in its recipient's inbox; who sent it to whom; the rounds used). The run log gets
+a `held` record (`from`, `to`, `text`, `round`, `on`, `why`). The states, one at a time:
+
+1. **Waits on the top agent** (`run status`'s `waiting_on` is its name; `held` has the
+   message). The top agent is told:
+   - an agent CLI by a message from `pondlet` through the ordinary delivery path (the gate, the
+     briefing first if one waits; the message is the run's mail, so its delivery is a round),
+     which says what looped and gives the commands below;
+   - the conductor by its brain's next trigger, kind `loop` (6.3; the call is a round).
+   It has until a bound to act: **`TOP_AGENT_WAIT`, 10 minutes**, from when the loop was held
+   (for the conductor, twice its brain's timeout plus that, past both of its calls), waited for
+   by the daemon's clock (the same one-deadline clock as a run's `timeout`; nothing polls).
+2. **Goes on.** The top agent (or the person, at any time):
+   - `pondlet run let-through` (request `run-let-through`): the held message is typed once
+     more - the guard passes that key once, a delivery that cannot be typed gives the pass
+     back - and the run goes on (a `resumed` record, `how`: "let it through once");
+   - `pondlet send …` (to an agent or a channel; for the conductor, a `send` decision): another
+     instruction; the held message is `cancelled` and the run goes on ("sent another
+     instruction; the repeated message was dropped");
+   - `pondlet run stop --reason "<why>"`: the run ends `stopped`, with the reason in its end.
+3. **Waits on the person** (`waiting_on_you`, with the loop and why in its `question`; a second
+   `held` record, `on: user`, `why`) when the top agent cannot or does not act: the same loop
+   (key) comes back after it was handed to the top agent once; the team has no top agent; the
+   top agent is the sender or the recipient of the looping message; it is not running, or
+   `blocked`; it is a conductor without a brain, or whose brain is `blocked`; it did not act
+   within its bound; it reported instead of acting; it was stopped while the run waited on it;
+   its message could not be queued; the run already waited on the person; or the conductor
+   answered with `ask_human`, only `wait`, or only refused actions. Its message, if still not
+   typed, is `cancelled`. The person goes on as in 2 (`run let-through`, any `send`, `run
+   stop`); the top agent may not let it through any more (`refused`, the top-agent rule).
+
+It cannot loop forever: stepping in costs a round (the message to an agent top agent, or the
+brain's call) and the run's `max_rounds` still ends it `out-of-rounds` - a held message let
+through needs a round of its own; a loop comes to the top agent once and the second time goes
+to the person; and every wait on the top agent has a bound, after which the person is told.
+`run-let-through` is decided by its own rule, the **top-agent rule**: the person, and the
+workspace's top agent (its `root`) while the run waits on it; any other agent and every mod are
+refused, and the refusal is in the daemon's log. A mod's `runs` permission does not reach it.
+Pinned in `crates/pondlet/tests/loop_guard.rs` (each test failed before the change: the run
+ended `out-of-rounds`) and `run.rs`'s `a_loop_can_be_let_through_once_and_says_when_it_comes_back`.
+
+What `max_rounds` running out does is unchanged: the run ends `out-of-rounds`. (Handing that to
+the top agent too would need a way to grant more rounds - a new request and a cap on how often
+it may be used - and is not recommended: a limit the top agent can lift is no limit against a
+top agent that is itself looping; raising `max_rounds` is the person's call.)
 
 *(step 5)* A run's state while it goes is `running`, or `blocked` when the conductor's brain
 gave no usable reply twice (it still goes, and waits on the user). What it waits on the user for
-is its `question`. `run status`, `run log` and every other time printed for a person are in
+is its `question`. *(wp23)* A held run is still `running`; who it waits on is `waiting_on` (the
+top agent) or `waiting_on_you`, and `question` says what about; `run status`, `ls` (a line under
+the table: `<run> (running) waits on <top agent>: …`), the TUI's and the page's `runs` panel
+("waiting on <top agent>: …") and `run log` (`held`, `resumed`) show it. `run status`, `run log` and every other time printed for a person are in
 local time with the zone said (JSON keeps UTC milliseconds). Posting on a channel says how many
 listeners will get it or that nobody listens, and when the channel is a workflow's `finish`,
 whether that finished a run. An agent that has ended shows its exit code in `ls` and `status`,
@@ -1175,7 +1246,10 @@ they are what the owner pointed at:
   flash why instead. **A run that waits on you** (a question from the conductor, a `blocked`
   brain, or a report no wire routes) is said in the header ("a run waits on you"), in the footer
   of its team (the run and the question), and in the `runs` panel (the question, and that your
-  next message resumes it); a `blocked` run is still going, so `R` stops it. The `runs` panel
+  next message resumes it); a `blocked` run is still going, so `R` stops it. *(wp23)* A run
+  held by the loop guard that waits on its top agent is said only in the `runs` panel
+  ("waiting on <top agent>: …", on the page too) and its log (`held`): nothing is asked of the
+  person yet, so the header and footer stay as they are. The `runs` panel
   words run-log records with `pondlet::topology::trail_line`, as `pondlet run log` does, and the
   clock's offset comes from `pondlet::localtime`, as every local time pondlet prints.
   *(polish)* Each instant is converted with its own offset - every log line, run record and

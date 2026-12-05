@@ -387,7 +387,7 @@ Bounds over the whole layout: nesting at most 6 deep (the root is depth 1), at m
 | `tree` | The workspaces and their agents as a tree, with state, age and the last word: a report, a question, or why mail waits. |
 | `terminal` | An agent's screen, live, without attaching (`params.agent`, below). Its head line says where the state came from, the process id and the mail waiting. |
 | `inbox` | The selected agent's mail (`v` switches to its reports). |
-| `runs` | The workflow run going (or the latest): its state, rounds, time left, what it waits on you for, and its log. |
+| `runs` | The workflow run going (or the latest): its state, rounds, time left, who it waits on (you, or its top agent after the loop guard held a message) and for what, and its log. |
 | `board` | The workspace's board, as Markdown. |
 | `log` | The daemon's log, following. |
 | `<mod>/<panel>` | A mod's panel: the output of its command, by its `render` kind ([mods.md](mods.md#panels)). A mod that is not installed is said in the box, with the command that installs it. |

@@ -120,8 +120,9 @@ word.
 | `agent-rm` / `agent-stop` / `agent-start` | `dir?`, `name` | user; a privileged agent for agents below | `{"agent":AgentView,"done":"removed"\|"stopped"\|"started"}`. Starts (`agent-start`, `agent-add`) are serialised with each other and with `up` and `down`: of two `agent-start`s of one agent exactly one starts it and the other is `exists`; a start asked for while a `down` of its workspace runs, or that waited for one, is `failed` and starts nothing |
 | `run-start` | `dir?`, `workflow`, `task` | user; a privileged agent whose `can_send` has the workflow's `enter` channel (the task is posted there, so it is decided as `send` to that channel is too; refused by the `can_send` rule otherwise) | `RunView` |
 | `run-status` | `dir?`, `run?` | anyone; an agent is not given the text of a report it may not read (as `reports` decides) in `question`, nor that of a message on `finish` it did not send, get or may read in `reason` | `RunView` (default: the run going, else the latest) |
-| `run-stop` | `dir?`, `run?` | user, privileged agents | `RunView` |
-| `run-log` | `dir?`, `run?` | anyone; an agent gets the records it may read: `reported` and `to-user` as `reports` decides, `posted` when it sent it, it was for it (the agent, or a channel it listens on) or (privileged) its sender is below it, and no `brain-asked`, `brain-replied` or `conducted` (they hold the whole team's reports); the run view as `run-status` | `{"run":RunView,"records":[RunRecord…]}` (`pondlet_core::run`) |
+| `run-stop` | `dir?`, `run?`, *(wp23)* `reason?` (kept in how it ended) | user, privileged agents | `RunView` |
+| `run-let-through` | `dir?`, `run?` | *(wp23)* the top-agent rule: the user, and the workspace's top agent while the held run waits on it; no other agent, no mod | `RunView` |
+| `run-log` | `dir?`, `run?` | anyone; an agent gets the records it may read: `reported` and `to-user` as `reports` decides, `posted` (*(wp23)* and `held`) when it sent it, it was for it (the agent, or a channel it listens on) or (privileged) its sender is below it, and no `brain-asked`, `brain-replied` or `conducted` (they hold the whole team's reports); the run view as `run-status` | `{"run":RunView,"records":[RunRecord…]}` (`pondlet_core::run`) |
 | `board-show` | `dir?` | anyone | `{"workspace","markdown","updated_at","by"}` |
 | `board-write` | `dir?`, `mode` (`set`/`append`), `markdown` | anyone | as `board-show` |
 | `subscribe` | `topics` (`agents`, `workspaces`, `board`, `reports`, `runs`) | anyone; an agent or a mod is told of its own workspace only | see below |
@@ -162,11 +163,15 @@ status, via, channel, note, run}` with `status` one of `undelivered`, `typing`, 
 message carrying it, or `for-user` (*(step 5)* or `for-conductor`: handed to the built-in top agent's
 brain). A `RunView` is `{id, workflow, task, by, state, started_at_ms,
 ended_at_ms, reason, rounds, max_rounds, time_left_ms, holder, waiting, waiting_on_you, enter,
-finish, question?, consulting?}`, `state` being `running`, *(step 5)* `blocked` (the conductor's
+finish, question?, consulting?, waiting_on?, held?}`, `state` being `running`, *(step 5)* `blocked` (the conductor's
 brain gave no usable reply twice; the run still goes and waits on the user), or how it ended
 (`finished`, `stopped`, `timed-out`, `out-of-rounds`, `failed`). *(step 5)* `question` is what
 the run waits on the user for (the conductor's `ask_human`, why it is blocked, or the report no
 wire routes); `consulting` is true while the conductor's brain is being asked.
+*(wp23)* `held` is `{from, to, text, round, why?}`: the message the loop guard held (the same
+text from the same sender to the same agent twice), while the run waits on it; `waiting_on` is
+the top agent the run waits on to decide (`question` then says about what), and when it waits
+on the user instead `waiting_on_you` is true and `held.why` says why it came to them.
 The built-in top agent appears in `agents` with `running: false` and a `note` that starts with
 `the built-in top agent`.
 
@@ -394,7 +399,10 @@ The protocol is still 1. Every step since 3 has only added:
 - *(step 12)* one request (`layout-apply`, the user's), optional arguments (`mod-panel`'s
   `cols`/`rows`), optional fields (`PanelView.cols`, `.rows`, `.runs`, `mod-list`'s `keys`,
   `layouts`' `templates`), and the client's `resize` frame also on a `mod-panel` stream (a
-  daemon from before ignores it; a client from before sends none and counts as 80 × 24).
+  daemon from before ignores it; a client from before sends none and counts as 80 × 24);
+- *(wp23)* one request (`run-let-through`), one optional argument (`run-stop`'s `reason`),
+  optional fields (`RunView.waiting_on`, `RunView.held`, the `resumed` record's `how`), one
+  run-log record kind (`held`) and the refusal rule `top-agent`.
 
 A step-3 client and a later daemon understand each other's frames; an older client simply
 cannot ask for what it does not know. The TUI *(step 6)* is an ordinary client: `subscribe`

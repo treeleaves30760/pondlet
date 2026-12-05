@@ -231,11 +231,22 @@ goes and waits on you). It ends as one of:
 | `finished` | something was posted on its `finish` channel (or the conductor's brain finished it) |
 | `stopped` | `pondlet run stop`, or `down` |
 | `timed-out` | its `timeout` passed |
-| `out-of-rounds` | `max_rounds` was used up, or the same sender sent the same agent the same text twice (the loop guard; what you send is never counted as a loop) |
+| `out-of-rounds` | `max_rounds` was used up (a held message let through, or the top agent stepping in, needs a round too) |
 | `failed` | an agent ended on its own while it went, or the daemon died while carrying it |
 
 A run **waits on you** when a report goes to you that no wire routes, or the conductor asks you
 a question. Your next `send`, to an agent or a channel, resumes it.
+
+**The loop guard.** In a run, the same text from the same sender typed into the same agent a
+second time is a loop (what you send is never counted as one). It does not end the run: the
+message is **held** - not typed - and the run stops moving and **waits on the top agent**, which
+is told what looped (an agent CLI through a message in its prompt, the conductor through its
+brain) and may let it through once (`pondlet run let-through`), send another instruction
+(`pondlet send`; the held message is dropped), or stop the run (`pondlet run stop --reason`).
+Stepping in costs a round. The run **waits on you** instead when the top agent cannot or does
+not act: it is part of the loop, not running, blocked, has no brain, does not act within 10
+minutes, reports instead - or the same loop comes back after it stepped in. `run status`, `ls`,
+the TUI and the page say who the run waits on. Outside a run there is no loop guard.
 
 ## The board
 

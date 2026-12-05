@@ -119,9 +119,13 @@ field. [team-file.md](team-file.md#what-check-reports) lists every check.
   `<config>/workspaces/<id>/runs/<run>/brain-<call>-<attempt>.stderr`. The run still goes; your
   next `send` resumes it.
 - **`out-of-rounds`**: `max_rounds` was used up (a round is a delivery that was typed, or a brain
-  call), or the same sender sent the same agent the same text twice (the loop guard:
-  `'<sender>' sent '<agent>' the same text twice`). Two agents saying the same thing, or you
-  repeating yourself, is not a loop.
+  call; the top agent stepping in on a loop, and a held message let through, are rounds too).
+- **"waits on <top agent>"**, or `held` in `run log`: the same sender sent the same agent the
+  same text twice (the loop guard: `'<sender>' sent '<agent>' the same text twice`). The message
+  was not typed and the run waits on its top agent to let it through (`pondlet run
+  let-through`), send another instruction, or stop the run. If it does not within 10 minutes,
+  or cannot (it is part of the loop, stopped, blocked), the run waits on you, with why in
+  `run status`. Two agents saying the same thing, or you repeating yourself, is not a loop.
 - **`failed`**: an agent ended on its own during the run, or the daemon died while carrying it.
 - A second run while one goes is refused with `exists`; stopping a run that ended is
   `not-running`.

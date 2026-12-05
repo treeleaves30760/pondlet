@@ -112,7 +112,8 @@ and `attach`, `peek`, `send --raw`, `agent stop` and `agent start` on it answer 
 `conductor = {}` follows fixed rules during a workflow run: wires route each turn's output, the
 run finishes when anything reaches its `finish` channel, `max_rounds` counts deliveries,
 `timeout` is wall-clock, and the same text from the same sender typed into the same agent
-twice ends the run as `out-of-rounds` (what you send is never counted as a loop). Reports made to the conductor go to you; one that no wire routes also makes the
+twice is a loop (what you send is never counted as one): the message is held and, with no brain
+to ask, the run waits on you ([below](#when-the-loop-guard-holds-a-message)). Reports made to the conductor go to you; one that no wire routes also makes the
 run wait on you.
 
 ```toml team
@@ -256,9 +257,32 @@ next:
 
 An agent may not send to the conductor: control flows down.
 
+## When the loop guard holds a message
+
+In a run, the same text from the same sender to the same agent a second time is not typed. The
+run is held - nothing of it moves - and waits on its top agent:
+
+- **An agent CLI as the top agent** gets a message from `pondlet` (through the ordinary
+  delivery, so the gate and its briefing come first) that says who sent whom what, and the
+  commands: `pondlet run let-through` (typed once more), `pondlet send <agent> "<another
+  instruction>"` (the held message is dropped), `pondlet run stop --reason "<why>"`. The skill
+  says the same. It has 10 minutes.
+- **The conductor** is asked by its brain with a `loop` trigger (its `from`, `to`, `text`, and a
+  note). A `send` goes on with another instruction (the held message is dropped); `finish`
+  ends the run; `ask_human`, or only `wait`, hands the run to you. To have the same words
+  typed once more, the brain sends them itself (it is another sender, so no loop).
+
+Each costs a round, and `max_rounds` still ends the run. The run waits on **you** instead when
+the top agent is the sender or the recipient of the looping message, is not running, is
+blocked, is a conductor without a brain, has not acted in time, reports instead, or is stopped
+meanwhile - and when the same loop comes back after it stepped in. Then you decide, with the
+same three commands (only you may let it through now). `pondlet run log` has a `held` record
+for each hand-over, and a `resumed` record that says what was done.
+
 ## When a run waits on you
 
 A run waits on you when a report goes to you that no wire routes, when the brain asks
-(`ask_human`), or when the brain failed twice (`blocked`). `pondlet run status`, `pondlet ls`, the
+(`ask_human`), when the brain failed twice (`blocked`), or when a message the loop guard held
+came to you (above). `pondlet run status`, `pondlet ls`, the
 TUI's header and footer and the page all say so, with the question. Your next `send` - to an
 agent, a channel, or the conductor - resumes it.

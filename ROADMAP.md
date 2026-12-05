@@ -24,12 +24,14 @@ pondlet is pre-alpha. The source is public; no release is published.
 | 13 | The page in every window: a screenshot tool kept in the repository (themes, seven window sizes, the main views), the light theme, a 360 px and a short window made right, and the wide-screen pass of Next 6 (one root size that grows with the window, type and spacing in `rem`, terminals scaled up to 1.5x, a readable measure for prose) | built and accepted (snapshot `step13-accepted`) |
 | 14 | The fixes from the review of the whole tree (three read-only reviewers, 32 findings): the page's session no longer rests on a cookie that every loopback port receives; the screen model cannot be panicked by an agent's output; a torn `mail.jsonl` line no longer breaks `up`; event hooks get the integrity check before every run and the digest becomes SHA-256; the loop guard's rule; start, stop and scope gaps in the daemon | built and accepted (snapshot `step14-accepted`) |
 | 15 | The fixes from the audit of the documents against the binary (24 findings): `deliver = "unconfirmed"` presses Enter into a program that echoes what is typed, and a waiting delivery is tried again by itself; `mod update` turns event hooks off when a mod's files changed; the `review-team` template's lead may do what its role text tells it to; and the documents' wrong facts | built and accepted (snapshot `step15-accepted`) |
+| 16 | The top agent steps in on a loop (the owner's decision of 2026-12-05: keep the loop rule, let the top agent deal with it): the loop guard holds the message instead of ending the run, the run waits on the top agent (an agent CLI told through its prompt, the conductor through a `loop` trigger), which lets it through once (`run let-through`), sends another instruction or stops the run (`run stop --reason`); the person when it cannot or does not, within a bound; shown in `run status`, `run log`, `ls`, the TUI and the page (design 6.3, 6.4) | being built in `../pondlet-wp23` (branch `wp/top-agent-steps-in`) |
 
 Steps 5, 6 (TUI and layouts) and 8 were built side by side from `step4-accepted` and merged
 three-way into this tree; so were the polish package (both halves) and step 9a (built from
 `step5-accepted`, merged onto `polished-568`).
 
-**Now: nothing is being built.** Everything that could be done without the owner is done and
+**Now: step 16** is being built in `../pondlet-wp23` (the top agent steps in on a loop; see the
+table). Apart from it, everything that could be done without the owner is done and
 accepted through step 15. Each item in Next needs him: the real coding agents (never started
 here), a hands-on pass of the TUI, a mod fetched from GitHub, the decisions left open by the
 review and audit fixes (below, "Later, noted while building steps 13 to 15"), when to commit,
