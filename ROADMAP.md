@@ -3,27 +3,27 @@
 What should be built next, in order. Finished work leaves this file; its record is the
 development changelog. The design this follows is `docs/design/2026-12-04-pondlet-design.md`.
 
-pondlet is pre-alpha. Nothing is published.
+pondlet is pre-alpha. The source is public; no release is published.
 
 ## Build order
 
 | Step | What | State |
 |---|---|---|
-| 1 | Scaffold; core: the team file and its validation (agents, the top agent, hierarchy, channels, wires, workflows), workspace store, state machine, event bus, board, the scope rule | built and accepted (uncommitted) |
-| 2 | Adapter traits and the raw launcher; the built-in PTY backend | built and accepted (uncommitted) |
-| 3 | The `serve` daemon, IPC and scopes; `serve start/status/stop/restart/logs`, `init`, `up`, `down`, `ls`, `status`, `attach`, `send`, `report`, `board`; the state sources read from a terminal's own output (OSC 7501, activity) and bracketed-paste tracking; the performance benchmarks | built and accepted (uncommitted); protocol in `docs/ipc.md` |
-| 4 | Topology at run time: inbox and the delivery rule, channels, wires, hierarchy enforced, `agent add/rm/stop/start`, `wait`, `reports`, `peek`; workflow runs: `run`, `run status/stop/log`; and what operating step 3 by hand turned up | built and accepted (uncommitted; snapshot tag `step4-accepted`, a tree, not a commit); protocol additions in `docs/ipc.md` |
-| 5 | The top agent, two ways: the skill (`skill install/print`) for any agentic tool, and the built-in conductor; and what operating step 4 by hand turned up (local times, what a channel post says, an agent that ends at once) | built and accepted (uncommitted; snapshot tag `step5-accepted`, a tree, not a commit); protocol additions in `docs/ipc.md` |
-| 6 | The terminal UI; layouts; mods | built and accepted (uncommitted; snapshot tag `step6b-accepted`): TUI and layouts, then mods; decisions in design 6.5 "As built", permissions in 6.1, protocol additions (`preview`, `resized`, `mod-*`, `panel`, the `mod` scope) in `docs/ipc.md` |
-| 7 | The page, drawn from the same layouts; operated end to end in Chrome | built and accepted (uncommitted; snapshot tag `step7-accepted`): built beside mods, merged with them, and operated in Chrome on the merged tree; decisions in design 6.6 "As built", the page's requests for mods in 6.1, protocol additions in `docs/ipc.md` |
-| 8 | `graduate --to kt`, pinned by golden files against KohakuTerrarium's loader | built and accepted (uncommitted; the real KohakuTerrarium 2.2.0 loader accepts its packages) and merged; the mapping and what step 8 corrected are in design section 8 |
-| 9 | Hook state sources, installed per run and never in a user's global settings; the alc launcher; the pairmux backend | hook sources, `pondlet hook` and the alc launcher (9a) built and accepted (uncommitted; snapshot tag `step9a-accepted`), checked only against stubs that follow each CLI's documentation; the pairmux backend deferred (see Next) |
-| 10 | Official layout templates, mod examples, documentation | built and accepted (uncommitted; snapshot tag `step10-accepted`): four layout templates (`layouts/`), four example mods and four example teams (`examples/`), the user documentation (`docs/`) held to the code by `tests/docs.rs` |
-| 11 | What a new user's first hour turned up: an agent is told its role when it starts; an agent can always find `pondlet`; the wrong, misleading or missing messages found while writing the documentation | built and accepted (uncommitted; snapshot tag `step11-accepted`): the briefing (design 6.2), `PONDLET_BIN` and the agent's `PATH`, the nineteen first-hour fixes, and a daemon that was killed no longer looking like one for a moment; operated in Chrome on the merged tree |
-| 12 | The page and the TUI level with each other: a mod's panel command knows its width, `ansi` panels keep their colours on the page, mod actions and their key bindings on the page, templates in the page's layout chooser, an open TUI following a layout change at once, `send --channel` | built and accepted (uncommitted; snapshot tag `step12-accepted`): `mod-panel` carries the viewer's size and the panel runs at the widest watcher's (`COLUMNS`/`LINES`, 80x24 with none, rerun 0.8 s after the width settles); the daemon hands `ansi` panels to the page as styled runs; `M` and `keys.toml` on the page through `mod-run`; the chooser's templates group and the user-only request `layout-apply`; the TUI re-reads the active layout on a `workspaces` push; `send --channel`. Found in acceptance and fixed: everything `ls`, `status`, `reports` and `run status` print keeps to the width - one-line summaries cut after a whole word against the room their prefix really leaves, detail fields wrapped under their value, table rows cut when the fixed columns alone do not fit; the documentation's console samples regenerated from the binary |
-| 13 | The page in every window: a screenshot tool kept in the repository (themes, seven window sizes, the main views), the light theme, a 360 px and a short window made right, and the wide-screen pass of Next 6 (one root size that grows with the window, type and spacing in `rem`, terminals scaled up to 1.5x, a readable measure for prose) | built and accepted (uncommitted; snapshot `step13-accepted`) |
-| 14 | The fixes from the review of the whole tree (three read-only reviewers, 32 findings): the page's session no longer rests on a cookie that every loopback port receives; the screen model cannot be panicked by an agent's output; a torn `mail.jsonl` line no longer breaks `up`; event hooks get the integrity check before every run and the digest becomes SHA-256; the loop guard's rule; start, stop and scope gaps in the daemon | built and accepted (uncommitted; snapshot `step14-accepted`) |
-| 15 | The fixes from the audit of the documents against the binary (24 findings): `deliver = "unconfirmed"` presses Enter into a program that echoes what is typed, and a waiting delivery is tried again by itself; `mod update` turns event hooks off when a mod's files changed; the `review-team` template's lead may do what its role text tells it to; and the documents' wrong facts | built and accepted (uncommitted; snapshot `step15-accepted`) |
+| 1 | Scaffold; core: the team file and its validation (agents, the top agent, hierarchy, channels, wires, workflows), workspace store, state machine, event bus, board, the scope rule | built and accepted |
+| 2 | Adapter traits and the raw launcher; the built-in PTY backend | built and accepted |
+| 3 | The `serve` daemon, IPC and scopes; `serve start/status/stop/restart/logs`, `init`, `up`, `down`, `ls`, `status`, `attach`, `send`, `report`, `board`; the state sources read from a terminal's own output (OSC 7501, activity) and bracketed-paste tracking; the performance benchmarks | built and accepted; protocol in `docs/ipc.md` |
+| 4 | Topology at run time: inbox and the delivery rule, channels, wires, hierarchy enforced, `agent add/rm/stop/start`, `wait`, `reports`, `peek`; workflow runs: `run`, `run status/stop/log`; and what operating step 3 by hand turned up | built and accepted (snapshot tag `step4-accepted`, a tree, not a commit); protocol additions in `docs/ipc.md` |
+| 5 | The top agent, two ways: the skill (`skill install/print`) for any agentic tool, and the built-in conductor; and what operating step 4 by hand turned up (local times, what a channel post says, an agent that ends at once) | built and accepted (snapshot tag `step5-accepted`, a tree, not a commit); protocol additions in `docs/ipc.md` |
+| 6 | The terminal UI; layouts; mods | built and accepted (snapshot tag `step6b-accepted`): TUI and layouts, then mods; decisions in design 6.5 "As built", permissions in 6.1, protocol additions (`preview`, `resized`, `mod-*`, `panel`, the `mod` scope) in `docs/ipc.md` |
+| 7 | The page, drawn from the same layouts; operated end to end in Chrome | built and accepted (snapshot tag `step7-accepted`): built beside mods, merged with them, and operated in Chrome on the merged tree; decisions in design 6.6 "As built", the page's requests for mods in 6.1, protocol additions in `docs/ipc.md` |
+| 8 | `graduate --to kt`, pinned by golden files against KohakuTerrarium's loader | built and accepted (the real KohakuTerrarium 2.2.0 loader accepts its packages) and merged; the mapping and what step 8 corrected are in design section 8 |
+| 9 | Hook state sources, installed per run and never in a user's global settings; the alc launcher; the pairmux backend | hook sources, `pondlet hook` and the alc launcher (9a) built and accepted (snapshot tag `step9a-accepted`), checked only against stubs that follow each CLI's documentation; the pairmux backend deferred (see Next) |
+| 10 | Official layout templates, mod examples, documentation | built and accepted (snapshot tag `step10-accepted`): four layout templates (`layouts/`), four example mods and four example teams (`examples/`), the user documentation (`docs/`) held to the code by `tests/docs.rs` |
+| 11 | What a new user's first hour turned up: an agent is told its role when it starts; an agent can always find `pondlet`; the wrong, misleading or missing messages found while writing the documentation | built and accepted (snapshot tag `step11-accepted`): the briefing (design 6.2), `PONDLET_BIN` and the agent's `PATH`, the nineteen first-hour fixes, and a daemon that was killed no longer looking like one for a moment; operated in Chrome on the merged tree |
+| 12 | The page and the TUI level with each other: a mod's panel command knows its width, `ansi` panels keep their colours on the page, mod actions and their key bindings on the page, templates in the page's layout chooser, an open TUI following a layout change at once, `send --channel` | built and accepted (snapshot tag `step12-accepted`): `mod-panel` carries the viewer's size and the panel runs at the widest watcher's (`COLUMNS`/`LINES`, 80x24 with none, rerun 0.8 s after the width settles); the daemon hands `ansi` panels to the page as styled runs; `M` and `keys.toml` on the page through `mod-run`; the chooser's templates group and the user-only request `layout-apply`; the TUI re-reads the active layout on a `workspaces` push; `send --channel`. Found in acceptance and fixed: everything `ls`, `status`, `reports` and `run status` print keeps to the width - one-line summaries cut after a whole word against the room their prefix really leaves, detail fields wrapped under their value, table rows cut when the fixed columns alone do not fit; the documentation's console samples regenerated from the binary |
+| 13 | The page in every window: a screenshot tool kept in the repository (themes, seven window sizes, the main views), the light theme, a 360 px and a short window made right, and the wide-screen pass of Next 6 (one root size that grows with the window, type and spacing in `rem`, terminals scaled up to 1.5x, a readable measure for prose) | built and accepted (snapshot `step13-accepted`) |
+| 14 | The fixes from the review of the whole tree (three read-only reviewers, 32 findings): the page's session no longer rests on a cookie that every loopback port receives; the screen model cannot be panicked by an agent's output; a torn `mail.jsonl` line no longer breaks `up`; event hooks get the integrity check before every run and the digest becomes SHA-256; the loop guard's rule; start, stop and scope gaps in the daemon | built and accepted (snapshot `step14-accepted`) |
+| 15 | The fixes from the audit of the documents against the binary (24 findings): `deliver = "unconfirmed"` presses Enter into a program that echoes what is typed, and a waiting delivery is tried again by itself; `mod update` turns event hooks off when a mod's files changed; the `review-team` template's lead may do what its role text tells it to; and the documents' wrong facts | built and accepted (snapshot `step15-accepted`) |
 
 Steps 5, 6 (TUI and layouts) and 8 were built side by side from `step4-accepted` and merged
 three-way into this tree; so were the polish package (both halves) and step 9a (built from
@@ -35,7 +35,7 @@ here), a hands-on pass of the TUI, a mod fetched from GitHub, the decisions left
 review and audit fixes (below, "Later, noted while building steps 13 to 15"), when to commit,
 and when the website starts.
 
-**Last: step 15** (accepted, uncommitted) - an audit of every document against the built binary
+**Last: step 15** (accepted) - an audit of every document against the built binary
 (24 findings; no command or flag was documented and missing) and its fixes. `deliver =
 "unconfirmed"` now presses Enter into a program that echoes what is typed and tries a waiting
 delivery again by itself (seen with two real shells: the briefing goes in after `up` with no
@@ -44,7 +44,7 @@ files changed; the `review-team` template's lead may do what its role text says,
 brings every example team up and has each agent do so; nineteen wrong facts in the documents
 are corrected against the binary.
 
-**Before that: step 11** (accepted, uncommitted) - the gaps found by using the product as a new user
+**Before that: step 11** (accepted) - the gaps found by using the product as a new user
 would. Each time the daemon starts an agent's terminal it puts a **briefing** in the agent's
 inbox: its role, where it sits in the team, how to report (`brief = false` turns it off; no
 role, no briefing; never for the conductor). The turn spent on it fires no wire, counts no
@@ -58,13 +58,13 @@ edited copy; `mod remove` while a mod's command runs drops what is queued first;
 process counts as gone only when its handles are (Windows), so `serve status` right after a
 forced stop says "not running" instead of failing.
 
-**Before that: step 10** (accepted, uncommitted). Templates are a separate origin: not in the
+**Before that: step 10** (accepted). Templates are a separate origin: not in the
 `L` cycle until `layout apply <template>` copies one into the user's layouts; `tui --layout
 <template>` tries one without copying. `@root` is a terminal panel's "the top agent".
 `pondlet mod context` gives a mod's command its context without parsing JSON in a shell. The
 example teams are also `pondlet init --template <name>`.
 
-**And before that: the page, merged with mods** (accepted, uncommitted). The page's nine requests
+**And before that: the page, merged with mods** (accepted). The page's nine requests
 are classified for mods (design 6.1: a mod may make none of them but `team` with `read` and
 `screen` with `screens`); the page's socket refuses any credential; a `<mod>/<panel>` on the
 page is a watched `mod-panel` stream, drawn as text, pushed on every refresh and `mod-reload`.
