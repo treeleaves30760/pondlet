@@ -588,7 +588,7 @@ mod tests {
             "› 1. Update now (runs npm install -g @openai/codex)",
             "  2. Skip",
         ]);
-        let echo = Echo::for_text("[from pondlet]\nYou write the parser.");
+        let echo = Echo::for_text("[from lead]\nYou write the parser.");
         assert!(!Echo::seen(echo.count(&rows(&[])), echo.count(&menu)));
     }
 }

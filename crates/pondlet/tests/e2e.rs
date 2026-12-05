@@ -104,11 +104,16 @@ fn team_end_to_end() {
             }
         });
     }
-    let idle = wait_pushed(&lines, "lead idle by osc, paste on", |value| {
+    // *(step 17)* Every stub turns bracketed paste on, as every agent CLI
+    // does (nothing is typed into a terminal that has not); a terminal that
+    // never does is covered in `topology.rs`.
+    wait_pushed(&lines, "lead idle by osc, both with paste on", |value| {
         let lead = agent(value, "lead");
-        lead["state"] == "idle" && lead["source"] == "osc" && lead["bracketed_paste"] == true
+        lead["state"] == "idle"
+            && lead["source"] == "osc"
+            && lead["bracketed_paste"] == true
+            && agent(value, "worker")["bracketed_paste"] == true
     });
-    assert_eq!(agent(&idle, "worker")["bracketed_paste"], false);
 
     // send --raw reaches the stub; its OSC answer arrives by push.
     let raw = env.run(&["send", "--raw", "lead", "work", "--enter"]);
