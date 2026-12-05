@@ -89,6 +89,11 @@ $ pondlet check
 ok C:\src\review-team\pondlet.toml: 3 agent(s), 4 channel(s), 0 wire(s), 1 workflow(s)
 ```
 
+It also notes what pondlet adds to an agent's start: for an agent that runs Codex, `note:
+reviewer: Codex is started with -c check_for_update_on_startup=false so it opens on its prompt,
+not on an update prompt (for this run only; config.toml is not written)`
+([state-sources.md](state-sources.md)). `--json` has them as `notes`.
+
 ### `pondlet up`
 
 Start the team: every agent that is not running. Refuses a team file that does not pass `check`.

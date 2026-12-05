@@ -11,11 +11,19 @@
 //! 3. **Write** - [`compose`]: bracketed paste when the program turned it
 //!    on, one line otherwise, a file and `Read <path>` above
 //!    [`MAX_INLINE`] or when one line would lose the text's shape.
-//! 4. **Submit** - Enter ([`ENTER`]) is a separate write, after the output
-//!    has been quiet for [`ECHO_QUIET_MS`] (at most [`ECHO_MAX_MS`]).
+//! 4. **Submit** - Enter ([`ENTER`]) is a separate write, and only once the
+//!    agent's screen shows the text ([`Echo`]) and its output has then
+//!    paused for [`SEEN_QUIET_MS`] (at most [`SEEN_MAX_MS`] after it was
+//!    seen). Not seen within [`NOT_SEEN_MS`]: Enter is not pressed, the
+//!    person is told, and nothing else is typed into the agent until it is
+//!    resolved (design 6.2).
 //! 5. **Confirm** - `delivered` when the agent says `working` within
 //!    [`CONFIRM_MS`], else `unconfirmed`, and never typed again.
 //! 6. **Never while `working` or `blocked`** - the first check of [`gate`].
+//!
+//! *(step 17)* And never into a terminal whose input has not turned on
+//! bracketed paste: there the text would arrive as keys, which a menu or a
+//! dialog reads as its choices.
 
 use serde::{Deserialize, Serialize};
 
@@ -25,10 +33,26 @@ use crate::team::Deliver;
 
 /// The terminal must have been quiet this long before anything is typed.
 pub const QUIET_MS: u64 = 800;
-/// Enter follows the text once the output has been quiet this long ...
-pub const ECHO_QUIET_MS: u64 = 150;
-/// ... or this long after the text was written, whichever comes first.
-pub const ECHO_MAX_MS: u64 = 1_000;
+/// *(step 17)* Once the agent's screen shows the text, Enter follows when
+/// its output has paused this long, counted from its own output. Codex on
+/// Windows takes an Enter it reads within 120 ms of a burst of typed
+/// characters as a line break (`PASTE_ENTER_SUPPRESS_WINDOW`); the text on
+/// the screen means it has read them, and this is on top of that.
+pub const SEEN_QUIET_MS: u64 = 150;
+/// ... or this long after the text was seen, if its output never pauses
+/// (a spinner).
+pub const SEEN_MAX_MS: u64 = 1_000;
+/// The text not seen on the agent's screen this long after it was typed:
+/// Enter is not pressed, the person is told, and the agent's input is
+/// theirs. Enter is still pressed if the text shows later and nobody typed
+/// into it meanwhile.
+pub const NOT_SEEN_MS: u64 = 10_000;
+/// *(step 17)* An agent whose hooks are installed and have said nothing
+/// this long after it started, with mail waiting: the person is told it may
+/// be showing a question.
+pub const NOT_READY_MS: u64 = 30_000;
+/// How much of the end of the typed text the screen must show.
+pub const ECHO_CHARS: usize = 24;
 /// A delivery is confirmed when the agent says `working` within this.
 pub const CONFIRM_MS: u64 = 5_000;
 /// Text longer than this (in bytes, as typed) goes through a file.
@@ -60,6 +84,8 @@ pub struct GateInput {
     /// attached, by `send --raw`, or by a delivery - ms since the epoch; 0
     /// for never.
     pub last_typed_ms: u64,
+    /// *(step 17)* The terminal's input has bracketed paste on.
+    pub bracketed_paste: bool,
 }
 
 /// The gate's answer.
@@ -140,6 +166,11 @@ pub fn gate(input: &GateInput) -> Gate {
             }
         }
     }
+    // *(step 17)* Text typed without bracketed paste arrives as keys: a
+    // menu or a dialog would take its characters as choices.
+    if !input.bracketed_paste {
+        return closed(NO_PASTE);
+    }
     if input.now_ms < quiet_at {
         return Gate::WaitUntil {
             at_ms: quiet_at,
@@ -147,6 +178,74 @@ pub fn gate(input: &GateInput) -> Gate {
         };
     }
     Gate::Open
+}
+
+/// Why nothing is typed into a terminal without bracketed paste.
+pub const NO_PASTE: &str = "its input has not turned bracketed paste on, so typed text would arrive \
+     as keys (a menu would take them as its choices); nothing is typed until it does";
+
+/// *(step 17)* What shows that typed text reached the agent's input: the end
+/// of the text, or a paste placeholder, appearing on its screen where it was
+/// not before ([`Echo::count`] before the write, then after each output).
+///
+/// The screen is read as its rows joined with every space and every box-
+/// drawing character taken out, so the text matches however the program
+/// wraps it, indents its continuation lines, or frames it. The last
+/// [`ECHO_CHARS`] characters of the text (so taken out too) must appear one
+/// more time than before; or a placeholder that programs show for a long
+/// paste instead of its text (`[Pasted Content 1234 chars]` in Codex,
+/// `[Pasted text #1 +12 lines]` in Claude Code), matched as `[pasted`
+/// whatever its case, must.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Echo {
+    needle: String,
+}
+
+const PASTE_MARK: &str = "[pasted";
+
+/// Spaces and the box-drawing block (U+2500-U+259F) taken out.
+fn squeeze(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && !('\u{2500}'..='\u{259f}').contains(c))
+        .collect()
+}
+
+impl Echo {
+    /// For `typed`: the text as it went in (without the paste brackets).
+    pub fn for_text(typed: &str) -> Self {
+        let squeezed = squeeze(typed);
+        let chars: Vec<char> = squeezed.chars().collect();
+        let start = chars.len().saturating_sub(ECHO_CHARS);
+        Self {
+            needle: chars[start..].iter().collect(),
+        }
+    }
+
+    /// What is looked for.
+    pub fn needle(&self) -> &str {
+        &self.needle
+    }
+
+    /// How many times the screen's `rows` show the text's end, and how many
+    /// paste placeholders.
+    pub fn count(&self, rows: &[String]) -> (usize, usize) {
+        let flat = squeeze(&rows.concat());
+        let text = if self.needle.is_empty() {
+            0
+        } else {
+            flat.matches(self.needle.as_str()).count()
+        };
+        let marks = rows
+            .iter()
+            .map(|row| row.to_lowercase().matches(PASTE_MARK).count())
+            .sum();
+        (text, marks)
+    }
+
+    /// Whether `after` shows the text where `before` did not.
+    pub fn seen(before: (usize, usize), after: (usize, usize)) -> bool {
+        after.0 > before.0 || after.1 > before.1
+    }
 }
 
 /// Step 2: everything waiting becomes one message, each part under its
@@ -248,6 +347,7 @@ mod tests {
             deliver: Deliver::Confirmed,
             last_output_ms: NOW - 5_000,
             last_typed_ms: NOW - 60_000,
+            bracketed_paste: true,
         }
     }
 
@@ -422,5 +522,73 @@ mod tests {
         // With bracketed paste the shape survives, so it stays inline.
         assert!(matches!(compose("list:\n  - a", true), Compose::Inline(_)));
         assert_eq!(read_pointer("/x/m-1.md"), "Read /x/m-1.md");
+    }
+
+    #[test]
+    fn nothing_is_typed_without_bracketed_paste() {
+        let mut input = idle_agent();
+        input.bracketed_paste = false;
+        assert_eq!(
+            gate(&input),
+            Gate::Closed {
+                why: NO_PASTE.into()
+            }
+        );
+        // Working says so first.
+        input.state = AgentState::Working;
+        assert_eq!(
+            gate(&input),
+            Gate::Closed {
+                why: "it is working".into()
+            }
+        );
+    }
+
+    fn rows(lines: &[&str]) -> Vec<String> {
+        lines.iter().map(|line| (*line).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_echo_is_the_end_of_the_text_however_it_is_wrapped() {
+        let echo = Echo::for_text("[from user]\nReply with the single word PARSLEY please");
+        assert_eq!(echo.needle(), "esinglewordPARSLEYplease");
+        let before = echo.count(&rows(&["› ", "", "  ? for shortcuts"]));
+        assert!(!Echo::seen(before, before));
+        // Wrapped by the program, continuation indented, inside a frame.
+        let after = echo.count(&rows(&[
+            "│ › [from user] Reply with the single wo │",
+            "│   rd PARSLEY please                    │",
+        ]));
+        assert!(Echo::seen(before, after));
+        // The same words already on the screen do not count: it must
+        // appear once more.
+        let shown = rows(&["Reply with the single word PARSLEY please", "› "]);
+        let before = echo.count(&shown);
+        assert!(!Echo::seen(before, echo.count(&shown)));
+        let mut again = shown.clone();
+        again.push("› Reply with the single word PARSLEY please".into());
+        assert!(Echo::seen(before, echo.count(&again)));
+    }
+
+    #[test]
+    fn a_paste_placeholder_counts_as_the_text() {
+        let echo = Echo::for_text(&"x".repeat(5000));
+        let before = echo.count(&rows(&["› "]));
+        assert!(Echo::seen(
+            before,
+            echo.count(&rows(&["› [Pasted Content 5000 chars]"]))
+        ));
+        assert!(Echo::seen(
+            before,
+            echo.count(&rows(&["> [Pasted text #1 +12 lines]"]))
+        ));
+        // A menu that shows neither is not the text.
+        let menu = rows(&[
+            "Update available · 0.171.0 → 0.174.0",
+            "› 1. Update now (runs npm install -g @openai/codex)",
+            "  2. Skip",
+        ]);
+        let echo = Echo::for_text("[from pondlet]\nYou write the parser.");
+        assert!(!Echo::seen(echo.count(&rows(&[])), echo.count(&menu)));
     }
 }

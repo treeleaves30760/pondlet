@@ -33,6 +33,7 @@ fn agent(name: &str, parent: Option<&str>, running: bool) -> AgentView {
         last_output_ms: None,
         inbox: Inbox::default(),
         delivery: None,
+        attention: None,
         added: false,
         last_report: None,
         exit: None,

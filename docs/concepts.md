@@ -135,13 +135,18 @@ and it types only when the **delivery rule** allows:
 2. **Coalesce.** Everything waiting becomes one message, each part under a header such as
    `[from #review · developer]`, with blank lines between them. A waiting
    [briefing](#the-briefing) is the exception: it is typed alone, and the rest after it.
-3. **Write.** Control characters are removed. If the program has turned on bracketed paste the
-   text is pasted; otherwise it is sent as one line with newlines made spaces. Text over 16 KiB,
-   or text with a code fence or an indented line, is written to a file and the agent is sent
-   `Read <path>`.
-4. **Submit.** Enter is sent as a separate keystroke once the echo of the text has settled
-   (150 ms of quiet, at most 1 s). What a person or `send --raw` types meanwhile is held and
-   written right after that Enter.
+3. **Write.** Control characters are removed and the text is pasted (bracketed paste). Nothing
+   is typed into a program that has not turned bracketed paste on: there the text would arrive
+   as keys, and a menu would take them as its choices. Text over 16 KiB, or text with a code
+   fence or an indented line, is written to a file and the agent is sent `Read <path>`.
+4. **Submit.** Enter is sent as a separate keystroke only once the agent's screen shows the
+   text (its end, or a `[Pasted …]` placeholder), and its output has then paused for 150 ms. If
+   the text has not shown within 10 s, Enter is **not** pressed: `ls`, `status`, the TUI and the
+   page say `typed, not sent: …` and name `pondlet attach <agent>`, and nothing else is typed
+   into that agent until it is resolved - the text shows later (Enter is pressed then), someone
+   types into it (the message is theirs), or the agent ends (it is typed again at its next
+   start). What a person or `send --raw` types while the text waits to show is held and written
+   after it.
 5. **Confirm.** The message is `delivered` when the agent says `working` within 5 s, reports, or
    ends the turn it started. Otherwise it is `unconfirmed`: it is kept and shown, and **never
    typed again** by pondlet.
@@ -149,7 +154,12 @@ and it types only when the **delivery rule** allows:
 Nothing is typed while the agent is `working` or `blocked`, and if it turns busy while the text
 goes in, Enter is not pressed. For an agent with `deliver = "unconfirmed"` and nothing that says
 its state, "turns busy" means its terminal printed before the text went in, or was still printing
-1 s after it: the echo of the typed text, which every shell and CLI prints, does not count.
+1 s after the text showed: the echo of the typed text, which every shell and CLI prints, does
+not count.
+
+An agent whose hooks are installed but have said nothing gets nothing typed (nothing says its
+prompt is free). After 30 s its row says `needs you: the agent has not said it is ready; it may
+be showing a question: pondlet attach <agent>`.
 
 The headers a message can carry:
 

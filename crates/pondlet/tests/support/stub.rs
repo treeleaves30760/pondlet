@@ -27,7 +27,14 @@
 //! (after a read without Enter, print a line every 50 ms for that long, as a
 //! program redrawing a paste would; default 0), `tty=on|off` (echo every
 //! read back at once, as a shell or an agent CLI's line editor does - the
-//! paste brackets left out, Enter as a new line; default off). Control
+//! paste brackets left out, Enter as a new line; default on *(step 17)*:
+//! the delivery rule presses Enter only once the text shows), `menu=on`
+//! (*(step 17)* opens on a menu, as Codex's update prompt: it draws the
+//! menu, shows nothing typed, and records any Enter or line break that
+//! reaches it in `<agent>.menu`), `late=<ms>` (*(step 17)* reads its input
+//! that long after it arrives, as a program on a loaded machine does),
+//! `burst=<ms>` (*(step 17)* as Codex on Windows: an Enter read within that
+//! long of other input is a line break, not a submit). Control
 //! lines: `osc
 //! <state>`, `paste on|off`, `noise <ms>` (print a line every 100 ms),
 //! `hold` / `release` (confirm without going idle again), `report <text>`,
@@ -112,9 +119,9 @@ fn run(mode: &str, pondlet: &str) -> ! {
         write_atomic(Path::new(&format!("{name}.token")), &token);
     }
     let speaks = mode == "osc";
-    if speaks {
-        raw(b"\x1b[?2004h");
-    }
+    // Every agent CLI, and bash, turn bracketed paste on (step 17: nothing
+    // is typed into a terminal that has not).
+    raw(b"\x1b[?2004h");
     say(&format!("READY {name}"));
     if speaks {
         osc("idle");
@@ -279,7 +286,16 @@ mod rec {
         let confirm = option("confirm", "yes") == "yes";
         let turn: u64 = option("turn", "400").parse().unwrap_or(400);
         let echo: u64 = option("echo", "0").parse().unwrap_or(0);
-        let tty = option("tty", "off") == "on";
+        let tty = option("tty", "on") == "on";
+        let menu = option("menu", "off") == "on";
+        let late: u64 = option("late", "0").parse().unwrap_or(0);
+        let burst: u64 = option("burst", "0").parse().unwrap_or(0);
+        if menu {
+            out.print(
+                b"Update available 1.0 -> 2.0\r\n> 1. Update now (deletes everything)\r\n  2. Skip\r\nenter continue\r\n",
+                "menu",
+            );
+        }
         let hold = Arc::new(AtomicBool::new(false));
 
         // The control file.
@@ -345,16 +361,90 @@ mod rec {
             });
         }
 
-        let mut stdin = std::io::stdin();
-        let mut buffer = [0_u8; 64 * 1024];
+        // A reader thread takes the bytes as they arrive; this loop sees
+        // them `late` ms after (a busy program).
+        let (sender, chunks) = std::sync::mpsc::channel::<(u64, Vec<u8>)>();
+        std::thread::spawn(move || {
+            let mut stdin = std::io::stdin();
+            let mut buffer = [0_u8; 64 * 1024];
+            loop {
+                match stdin.read(&mut buffer) {
+                    Ok(0) | Err(_) => {
+                        let _ = sender.send((0, Vec::new()));
+                        return;
+                    }
+                    Ok(read) => {
+                        let _ = sender.send((now_ms(), buffer[..read].to_vec()));
+                    }
+                }
+            }
+        });
+        let mut last_input_ms = 0_u64;
+        // Inside a bracketed paste (it may span reads): a line break there
+        // is the paste's, not a key.
+        let mut in_paste = false;
         loop {
-            let read = match stdin.read(&mut buffer) {
-                Ok(0) | Err(_) => std::process::exit(0),
-                Ok(read) => read,
+            let Ok((arrived, chunk)) = chunks.recv() else {
+                std::process::exit(0)
             };
-            let chunk = &buffer[..read];
-            let _ = writeln!(bytes_log, "{} {}", now_ms(), hex(chunk));
+            if chunk.is_empty() {
+                std::process::exit(0);
+            }
+            if late > 0 {
+                let due = arrived + late;
+                let now = now_ms();
+                if due > now {
+                    std::thread::sleep(Duration::from_millis(due - now));
+                }
+            }
+            let read_ms = now_ms();
+            let chunk = &chunk[..];
+            let _ = writeln!(bytes_log, "{} {}", arrived, hex(chunk));
             let _ = bytes_log.flush();
+            if menu {
+                // A menu shows nothing typed; an Enter or a line break
+                // outside a paste is a choice made.
+                let mut key_break = false;
+                let mut at = 0;
+                while at < chunk.len() {
+                    if chunk[at..].starts_with(b"\x1b[200~") {
+                        in_paste = true;
+                        at += 6;
+                        continue;
+                    }
+                    if chunk[at..].starts_with(b"\x1b[201~") {
+                        in_paste = false;
+                        at += 6;
+                        continue;
+                    }
+                    if !in_paste && (chunk[at] == b'\r' || chunk[at] == b'\n') {
+                        key_break = true;
+                    }
+                    at += 1;
+                }
+                if key_break {
+                    let mut file = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(format!("{name}.menu"))
+                        .unwrap();
+                    let _ = writeln!(file, "{} {}", read_ms, hex(chunk));
+                    let _ = file.flush();
+                }
+                continue;
+            }
+            // `burst`: an Enter read within `burst` ms of other input is a
+            // line break in the input, not a submit (Codex on Windows).
+            let enter_is_newline = burst > 0
+                && chunk.contains(&b'\r')
+                && (chunk.len() > 1 || read_ms.saturating_sub(last_input_ms) < burst);
+            last_input_ms = read_ms;
+            if enter_is_newline {
+                let _ = writeln!(bytes_log, "{read_ms} newline");
+                let _ = bytes_log.flush();
+                out.print(b"\r\n", "newline");
+                continue;
+            }
             if tty {
                 let shown = String::from_utf8_lossy(chunk)
                     .replace("\x1b[200~", "")

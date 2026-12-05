@@ -19,6 +19,19 @@
 //! `-c notify=…` replaces the user's own `notify` for the run, so pondlet
 //! installs nothing when the user has one - in `$CODEX_HOME/config.toml`
 //! (read, never written) or in the agent's own arguments.
+//!
+//! *(step 17)* **No update prompt.** Codex 0.171.0 opened on its own prompt,
+//! "Update available … › 1. Update now (runs npm install -g @openai/codex)",
+//! and an Enter meant for a message chose it. `check_for_update_on_startup`
+//! (`codex-rs/core/src/config/mod.rs`: "When `true`, checks for Codex
+//! updates on startup and surfaces update prompts. … Defaults to `true`";
+//! learn.chatgpt.com/docs/config-file/config-reference, read 2026-12-05) is
+//! set to `false` for the run with `-c` ([`quiet_start`]) whenever pondlet
+//! knows the agent runs Codex - whatever its `hooks` say, since the prompt
+//! is there with or without them - unless the agent's own arguments set
+//! the key. A `-c` lasts for the run; `config.toml` is not written.
+//! `tui.disable_paste_burst` is left alone: it would make Codex take each
+//! typed character as a key, where a burst is now taken as one paste.
 
 use std::path::PathBuf;
 
@@ -80,8 +93,37 @@ pub fn install(planned: &mut Planned, context: &Context) -> Result<(), String> {
     Ok(())
 }
 
+/// The `-c` value that turns off Codex's update check and prompt.
+pub const NO_UPDATE_CHECK: &str = "check_for_update_on_startup=false";
+
+/// *(step 17)* Codex is started without its update prompt: `-c
+/// check_for_update_on_startup=false` where its own arguments begin, unless
+/// they set that key themselves. Returns what was done, for the log.
+pub fn quiet_start(planned: &mut Planned) -> String {
+    let args = agent_args(planned);
+    if let Some(own) = own_config_arg(args, "check_for_update_on_startup") {
+        return format!("its own {own} is kept");
+    }
+    let at = planned.args_at.min(planned.launch.argv.len());
+    planned
+        .launch
+        .argv
+        .splice(at..at, ["-c".to_owned(), NO_UPDATE_CHECK.to_owned()]);
+    format!("started with -c {NO_UPDATE_CHECK} (no update prompt)")
+}
+
+/// A `-c check_for_update_on_startup=…` among `args` (the agent's own).
+pub fn own_update_arg(args: &[String]) -> Option<String> {
+    own_config_arg(args, "check_for_update_on_startup")
+}
+
 /// A `-c notify=…` / `--config notify=…` among the agent's arguments.
 fn own_notify_arg(args: &[String]) -> Option<String> {
+    own_config_arg(args, "notify")
+}
+
+/// A `-c <key>=…` / `--config <key>=…` among the agent's arguments.
+fn own_config_arg(args: &[String], key: &str) -> Option<String> {
     let mut words = args.iter();
     while let Some(arg) = words.next() {
         let value = match arg.as_str() {
@@ -93,8 +135,8 @@ fn own_notify_arg(args: &[String]) -> Option<String> {
                 .map(str::to_owned),
         };
         if let Some(value) = value
-            && value.trim_start().starts_with("notify")
-            && value.trim_start()["notify".len()..]
+            && value.trim_start().starts_with(key)
+            && value.trim_start()[key.len()..]
                 .trim_start()
                 .starts_with('=')
         {
@@ -297,6 +339,30 @@ notify = [\"notify-send\"]
             None
         );
         assert_eq!(super::signal("notify", &json!({"type":"other"})), None);
+    }
+
+    #[test]
+    fn codex_starts_without_its_update_prompt() {
+        let mut plain = planned(&["codex", "--yolo"], 1);
+        assert!(quiet_start(&mut plain).contains(NO_UPDATE_CHECK));
+        assert_eq!(
+            plain.launch.argv,
+            ["codex", "-c", NO_UPDATE_CHECK, "--yolo"]
+        );
+        // Through alc: after its `--`.
+        let mut alc = planned(&["alc", "--no-share", "codex", "--", "--yolo"], 4);
+        quiet_start(&mut alc);
+        assert_eq!(alc.launch.argv[4..], ["-c", NO_UPDATE_CHECK, "--yolo"]);
+        // Their own setting is kept, in each spelling.
+        for own in [
+            &["codex", "-c", "check_for_update_on_startup=true"][..],
+            &["codex", "--config", "check_for_update_on_startup = true"],
+            &["codex", "--config=check_for_update_on_startup=true"],
+        ] {
+            let mut kept = planned(own, 1);
+            assert!(quiet_start(&mut kept).contains("kept"), "{own:?}");
+            assert_eq!(kept.launch.argv, own, "{own:?}");
+        }
     }
 
     #[test]

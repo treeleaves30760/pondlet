@@ -57,6 +57,10 @@ fn main() {
             a_briefing_waits_for_the_gate_and_goes_first,
         ),
         (
+            "enter_waits_for_the_text_on_the_screen",
+            enter_waits_for_the_text_on_the_screen,
+        ),
+        (
             "unconfirmed_delivery_into_a_program_that_echoes",
             unconfirmed_delivery_into_a_program_that_echoes,
         ),
@@ -460,14 +464,28 @@ fn the_delivery_rule_on_bytes() {
     await_status(&env, &mut client, "pasty", first, "delivered");
     await_status(&env, &mut client, "pasty", second, "delivered");
 
-    // Step 3 without bracketed paste: one line.
+    // *(step 17)* Without bracketed paste nothing is typed: the text would
+    // arrive as keys. Not one byte reaches it, and it says why ...
     send(&env, &mut client, "liney", "line one\nline two");
+    assert_not_received(&env, "liney", "line", Duration::from_millis(2500));
+    assert!(
+        received(&env, "liney").is_empty(),
+        "bytes reached a terminal without bracketed paste"
+    );
+    let waiting = view(&env, &mut client, "liney");
+    assert_eq!(
+        waiting.delivery.as_deref(),
+        Some(pondlet_core::delivery::NO_PASTE),
+        "{waiting:#?}"
+    );
+    // ... until it turns bracketed paste on: then it is pasted.
+    ctl(&env, "liney", "paste on");
     await_received(&env, "liney", "line two");
     let (text_reads, enter) = delivery_reads(&env, "liney", "line one");
     let typed: Vec<u8> = text_reads.iter().flat_map(|(_, b)| b.clone()).collect();
     assert_eq!(
         String::from_utf8_lossy(&typed),
-        "[from user] line one line two"
+        "\u{1b}[200~[from user]\nline one\nline two\u{1b}[201~"
     );
     assert_eq!(enter.1, b"\r");
 
@@ -480,7 +498,7 @@ fn the_delivery_rule_on_bytes() {
         .split("Read ")
         .last()
         .unwrap()
-        .split('\r')
+        .split(['\r', '\u{1b}'])
         .next()
         .unwrap()
         .trim()
@@ -2366,5 +2384,157 @@ fn a_run_needs_the_right_to_send_on_enter_and_its_log_keeps_the_report_rule() {
     );
 
     drop((lead, dev, helper, reviewer, client));
+    teardown(&env, daemon, &pids);
+}
+
+/// What reached a recording stub's menu (an Enter or a line break), if
+/// anything.
+fn menu_hits(env: &Env, name: &str) -> String {
+    std::fs::read_to_string(env.ws.join(format!("{name}.menu"))).unwrap_or_default()
+}
+
+/// *(step 17)* Enter is pressed only once the agent's screen shows the
+/// text (design 6.2, step 4).
+///
+/// - E: an agent that opens on a menu whose default is destructive (Codex's
+///   "Update now") - one that says it is idle (a hook could), one that says
+///   nothing (`deliver = "unconfirmed"`). The text is typed; it never shows;
+///   no Enter and no line break reaches the menu; the person is told; nothing
+///   else is typed until it is resolved - by someone typing, or by its end.
+/// - F: a program that reads its input 1.5 s late and, like Codex on
+///   Windows, takes an Enter read within 120 ms of other input as a line
+///   break: the Enter waits for the text on its screen, so it submits.
+/// - A program slower than the bound: the person is told, and when its
+///   screen shows the text later, with nobody having typed, Enter is
+///   pressed then.
+fn enter_waits_for_the_text_on_the_screen() {
+    let env = Env::new();
+    let mut team = String::new();
+    team.push_str(&agent_entry("menuosc", &["menu=on"], ""));
+    team.push_str(&agent_entry(
+        "menuplain",
+        &["menu=on", "start=none"],
+        "deliver = \"unconfirmed\"",
+    ));
+    team.push_str(&agent_entry("late", &["late=1500", "burst=120"], ""));
+    team.push_str(&agent_entry("slow", &["late=12000"], ""));
+    env.write_team(&team);
+    let (daemon, pids) = up(&env);
+    let mut client = user(&env);
+    for name in ["menuosc", "late", "slow"] {
+        await_agent(&env, &mut client, name, "idle by osc", |agent| {
+            agent.state == pondlet_core::AgentState::Idle
+                && agent.source == pondlet_core::Source::Osc
+        });
+    }
+    env.wait_file("menuplain.token");
+
+    // E: typed, never shown, so never submitted; the person is told.
+    let first = send(
+        &env,
+        &mut client,
+        "menuosc",
+        "Reply with the single word ONE",
+    );
+    let plain = send(
+        &env,
+        &mut client,
+        "menuplain",
+        "Reply with the single word TWO",
+    );
+    for name in ["menuosc", "menuplain"] {
+        let stuck = await_agent(&env, &mut client, name, "the person told", |agent| {
+            agent.attention.is_some()
+        });
+        let told = stuck.attention.unwrap();
+        assert!(
+            told.starts_with("typed, not sent: its screen did not show the text"),
+            "{told}"
+        );
+        assert!(told.contains(&format!("pondlet attach {name}")), "{told}");
+        assert_eq!(stuck.delivery.as_deref(), Some(told.as_str()), "{name}");
+        assert_eq!(
+            menu_hits(&env, name),
+            "",
+            "{name}: an Enter or a line break reached the menu"
+        );
+        assert!(
+            !received(&env, name).contains('\r'),
+            "{name}: {:?}",
+            received(&env, name)
+        );
+    }
+    let listed = env.run(&["ls"]).stdout;
+    assert!(listed.contains("needs you: typed, not sent"), "{listed}");
+    let shown = env.run(&["status", "menuosc"]).stdout;
+    assert!(shown.contains("needs you"), "{shown}");
+    assert!(log_text(&env).contains("its screen did not show the end of the text"));
+    assert_eq!(
+        message_status(&env, &mut client, "menuosc", first),
+        "typing"
+    );
+
+    // Nothing else is typed into it meanwhile.
+    send(&env, &mut client, "menuosc", "m-second");
+    assert_not_received(&env, "menuosc", "m-second", Duration::from_millis(2500));
+    assert_eq!(menu_hits(&env, "menuosc"), "");
+
+    // The person types into it (a key the menu does not show): it is
+    // theirs, never typed again; the gate is the gate again.
+    client
+        .request(&Request::SendRaw {
+            dir: dir(&env),
+            agent: "menuosc".into(),
+            data: pondlet::util::b64_encode(b"2"),
+        })
+        .unwrap();
+    await_status(&env, &mut client, "menuosc", first, "unconfirmed");
+    let after = view(&env, &mut client, "menuosc");
+    assert!(after.attention.is_none(), "{after:#?}");
+    ctl(&env, "menuosc", "osc idle");
+    await_received(&env, "menuosc", "m-second");
+    assert_eq!(count(&received(&env, "menuosc"), "ONE"), 1, "typed twice");
+
+    // The other ends with its message still unsent: undelivered.
+    ctl(&env, "menuplain", "exit 0");
+    await_status(&env, &mut client, "menuplain", plain, "undelivered");
+    assert_eq!(menu_hits(&env, "menuplain"), "");
+
+    // F: read late, an early Enter would be a line break; it submits.
+    let late = send(
+        &env,
+        &mut client,
+        "late",
+        "Reply with the single word THREE",
+    );
+    await_status(&env, &mut client, "late", late, "delivered");
+    let bytes = std::fs::read_to_string(env.ws.join("late.bytes")).unwrap_or_default();
+    assert!(
+        !bytes.contains("newline"),
+        "the Enter became a line break: {bytes}"
+    );
+
+    // Slower than the bound: told, then Enter once it shows.
+    let slow = send(&env, &mut client, "slow", "Reply with the single word FOUR");
+    await_agent(&env, &mut client, "slow", "the person told", |agent| {
+        agent.attention.is_some()
+    });
+    // It reads 12 s late, so it also says `working` too late to confirm:
+    // what counts is that Enter was pressed once the text showed, and
+    // reached it.
+    let deadline = Instant::now() + SLOW;
+    while !log_text(&env).contains("the text showed late; Enter pressed") {
+        assert!(
+            Instant::now() < deadline,
+            "Enter never pressed: {}",
+            log_text(&env)
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    await_received(&env, "slow", "\r");
+    let slow_view = view(&env, &mut client, "slow");
+    assert!(slow_view.attention.is_none(), "{slow_view:#?}");
+    assert_ne!(message_status(&env, &mut client, "slow", slow), "typing");
+
     teardown(&env, daemon, &pids);
 }

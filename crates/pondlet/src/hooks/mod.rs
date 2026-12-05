@@ -261,6 +261,59 @@ impl Context {
 /// Adds the per-run hook configuration to `planned` when it can, and says
 /// what was done. Never fails the launch: anything in the way leaves the
 /// launch as it was and is said in the answer.
+/// *(step 17)* Whether the entry runs Codex, as far as pondlet can tell: the
+/// program (or the alc launcher's `agent`) is `codex`, or `hooks = "codex"`.
+pub fn runs_codex(spec: &AgentSpec, tool: Option<&str>) -> bool {
+    tool == Some(codex::TOOL) || matches!(&spec.hooks, Hooks::Tool(tool) if tool == codex::TOOL)
+}
+
+/// *(step 17)* What pondlet adds to an agent's start whatever its hooks: for
+/// Codex, no update prompt ([`codex::quiet_start`]). `None` for any other
+/// tool: Claude Code, Gemini CLI, Qwen Code and Droid get nothing (design
+/// 6.2: none has a documented per-run switch for a start-up prompt that
+/// pondlet could cite).
+pub fn start_options(spec: &AgentSpec, planned: &mut Planned) -> Option<String> {
+    runs_codex(spec, planned.tool.as_deref()).then(|| codex::quiet_start(planned))
+}
+
+/// *(step 17)* What `pondlet check` notes about an agent's start: the
+/// options pondlet adds. The tool as [`crate::launchers::plan`] tells it,
+/// read from the entry alone.
+pub fn start_note(spec: &AgentSpec) -> Option<String> {
+    let tool = match &spec.start {
+        pondlet_core::team::Start::Run(argv) => argv
+            .first()
+            .and_then(|program| crate::launchers::program_tool(program)),
+        pondlet_core::team::Start::Launcher { launch, .. } => launch
+            .get("agent")
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned),
+        pondlet_core::team::Start::Conductor { .. } => None,
+    };
+    if !runs_codex(spec, tool.as_deref()) {
+        return None;
+    }
+    let own = match &spec.start {
+        pondlet_core::team::Start::Run(argv) => {
+            codex::own_update_arg(argv.get(1..).unwrap_or_default())
+        }
+        _ => None,
+    };
+    Some(match own {
+        Some(own) => format!(
+            "{}: Codex keeps its own {own} (its update prompt can open; pondlet would press \
+             nothing into it, but the agent waits there)",
+            spec.name
+        ),
+        None => format!(
+            "{}: Codex is started with -c {} so it opens on its prompt, not on an update \
+             prompt (for this run only; config.toml is not written)",
+            spec.name,
+            codex::NO_UPDATE_CHECK
+        ),
+    })
+}
+
 pub fn install(spec: &AgentSpec, planned: &mut Planned, context: &Context) -> HooksView {
     let mut view = HooksView {
         via: planned.via.map(str::to_owned),
@@ -461,5 +514,67 @@ mod tests {
             split_command_line(r"'/opt/it'\''s/pondlet' hook x y"),
             ["/opt/it's/pondlet", "hook", "x", "y"]
         );
+    }
+
+    /// *(step 17)* Codex gets no update prompt whatever its hooks: the prompt
+    /// is there with or without them (E had `hooks = "none"`). Nothing is
+    /// added for any other tool.
+    #[test]
+    fn codex_is_started_without_its_update_prompt_whatever_its_hooks() {
+        let text = "[[agent]]\nname = \"a\"\nrun = [\"codex\", \"--yolo\"]\nhooks = \"none\"\n\
+                    [[agent]]\nname = \"b\"\nrun = [\"my-wrapper\"]\nhooks = \"codex\"\n\
+                    [[agent]]\nname = \"c\"\nrun = [\"claude\"]\n\
+                    [[agent]]\nname = \"d\"\nrun = [\"codex\", \"-c\", \"check_for_update_on_startup=true\"]\n";
+        let dir = std::env::temp_dir();
+        let team = pondlet_core::Team::parse(text, &dir.join("pondlet.toml"), &dir)
+            .unwrap()
+            .team;
+        let planned = |spec: &AgentSpec| Planned {
+            launch: pondlet_core::Launch {
+                argv: match &spec.start {
+                    pondlet_core::team::Start::Run(argv) => argv.clone(),
+                    _ => Vec::new(),
+                },
+                env: Vec::new(),
+                cwd: dir.clone(),
+            },
+            tool: match &spec.start {
+                pondlet_core::team::Start::Run(argv) => crate::launchers::program_tool(&argv[0]),
+                _ => None,
+            },
+            args_at: 1,
+            via: None,
+        };
+        let started: Vec<Vec<String>> = team
+            .agents
+            .iter()
+            .map(|spec| {
+                let mut plan = planned(spec);
+                start_options(spec, &mut plan);
+                plan.launch.argv
+            })
+            .collect();
+        assert_eq!(
+            started[0],
+            ["codex", "-c", codex::NO_UPDATE_CHECK, "--yolo"],
+            "hooks = none"
+        );
+        assert_eq!(started[1], ["my-wrapper", "-c", codex::NO_UPDATE_CHECK]);
+        assert_eq!(started[2], ["claude"]);
+        assert_eq!(
+            started[3],
+            ["codex", "-c", "check_for_update_on_startup=true"],
+            "their own setting"
+        );
+        let notes: Vec<Option<String>> = team.agents.iter().map(start_note).collect();
+        assert!(
+            notes[0]
+                .as_deref()
+                .unwrap()
+                .starts_with("a: Codex is started with -c")
+        );
+        assert!(notes[1].is_some());
+        assert!(notes[2].is_none());
+        assert!(notes[3].as_deref().unwrap().contains("keeps its own"));
     }
 }

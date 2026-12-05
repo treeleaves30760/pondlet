@@ -196,6 +196,18 @@ struct Modes {
     /// Who may write to the terminal now. A delivery is one unit: from its
     /// paste to its Enter no other writer gets in between (design 6.2).
     input: Mutex<Input>,
+    /// *(step 17)* While a delivery is stuck (its text typed, not shown, no
+    /// Enter): what wakes it when anyone types into the terminal.
+    stuck_wake: Mutex<Option<std::sync::mpsc::Sender<StuckWake>>>,
+}
+
+/// *(step 17)* What wakes a stuck delivery (design 6.2): the terminal's
+/// output, its replay after a subscriber fell behind, typing, or its end.
+pub(crate) enum StuckWake {
+    Output(Vec<u8>),
+    Reset(Vec<u8>),
+    Typed,
+    Gone,
 }
 
 /// [`Modes::input`]: a delivery between its paste and its Enter, and what
@@ -207,7 +219,7 @@ struct Input {
 }
 
 /// The most a person or `send --raw` can type while one delivery is being
-/// submitted (the paste-echo wait, at most a second).
+/// submitted (the wait for its text to show, at most `NOT_SEEN_MS`).
 const MAX_HELD: usize = 64 * 1024;
 
 impl Modes {
@@ -221,6 +233,19 @@ impl Modes {
     /// held and written right after that Enter, so they are never glued
     /// onto the delivered message. Returns whether they were held.
     fn type_in(
+        &self,
+        backend: &PtyBackend,
+        terminal: &TerminalId,
+        bytes: &[u8],
+    ) -> Result<bool, BackendError> {
+        let typed = self.type_in_now(backend, terminal, bytes);
+        if let Some(wake) = lock(&self.stuck_wake).as_ref() {
+            let _ = wake.send(StuckWake::Typed);
+        }
+        typed
+    }
+
+    fn type_in_now(
         &self,
         backend: &PtyBackend,
         terminal: &TerminalId,
@@ -301,6 +326,29 @@ impl DeliveryUnit<'_> {
     }
 }
 
+impl Modes {
+    /// *(step 17)* Enter for a delivery whose unit was let go because its
+    /// text did not show (design 6.2), pressed now that it does - only if
+    /// nothing was typed into the terminal since the delivery's own text
+    /// (`typed_ms`, its time) and no other delivery is in progress.
+    /// `Ok(false)`: someone typed; Enter is theirs to press.
+    fn enter_if_untouched(
+        &self,
+        backend: &PtyBackend,
+        terminal: &TerminalId,
+        typed_ms: u64,
+    ) -> Result<bool, BackendError> {
+        let input = lock(&self.input);
+        if input.delivering || self.last_typed_ms.load(Ordering::SeqCst) > typed_ms {
+            return Ok(false);
+        }
+        self.typed_now();
+        backend
+            .send(terminal, pondlet_core::delivery::ENTER)
+            .map(|()| true)
+    }
+}
+
 impl Drop for DeliveryUnit<'_> {
     fn drop(&mut self) {
         let _ = self.close(false);
@@ -367,6 +415,14 @@ struct AgentRt {
     /// *(step 17)* The tool's id of the last turn whose end was applied in
     /// this run: the same end heard again is not applied again.
     last_turn_end: Option<String>,
+    /// *(step 17)* A delivery typed its text and its screen did not show it,
+    /// so Enter was not pressed: what the person is told, until that is
+    /// resolved (design 6.2).
+    stuck: Option<String>,
+    /// *(step 17)* Its hooks are installed and have said nothing for
+    /// [`pondlet_core::delivery::NOT_READY_MS`] since it started, with mail
+    /// waiting: what the person is told.
+    not_ready: Option<String>,
 }
 
 impl AgentRt {
@@ -390,6 +446,8 @@ impl AgentRt {
             briefing_turn: None,
             last_hook_ms: 0,
             last_turn_end: None,
+            stuck: None,
+            not_ready: None,
         }
     }
 }
@@ -2541,6 +2599,11 @@ impl Daemon {
         // *(step 9)* The launcher for the entry, then the per-run hooks.
         let mut planned =
             crate::launchers::plan(spec, workspace).map_err(|error| error.to_string())?;
+        // *(step 17)* What pondlet adds whatever the hooks (Codex: no update
+        // prompt).
+        if let Some(done) = crate::hooks::start_options(spec, &mut planned) {
+            self.log(&format!("{}/{}: {done}", workspace.id, spec.name));
+        }
         let hooks = crate::hooks::install(
             spec,
             &mut planned,
@@ -2641,6 +2704,8 @@ impl Daemon {
             {
                 rt.last_hook_ms = 0;
                 rt.last_turn_end = None;
+                rt.stuck = None;
+                rt.not_ready = None;
                 rt.note = None;
                 rt.delivering = false;
                 rt.gate = None;
@@ -2952,11 +3017,18 @@ impl Daemon {
                             .map(|mail| message_view(mail))
                             .collect(),
                     },
-                    delivery: if undelivered > 0 {
-                        rt.gate.clone()
+                    delivery: if undelivered > 0 || rt.stuck.is_some() {
+                        rt.stuck
+                            .clone()
+                            .or_else(|| rt.not_ready.clone())
+                            .or_else(|| rt.gate.clone())
                     } else {
                         None
                     },
+                    attention: rt
+                        .run
+                        .as_ref()
+                        .and(rt.stuck.clone().or_else(|| rt.not_ready.clone())),
                     added: rt.added,
                     last_report,
                     exit: if rt.run.is_none() {
@@ -3001,9 +3073,14 @@ fn watch(daemon: &Weak<Daemon>, backend: &Arc<PtyBackend>, terminal: &TerminalId
         if tracker.feed(bytes) {
             modes
                 .bracketed_paste
-                .store(tracker.bracketed_paste(), Ordering::Relaxed);
+                .store(tracker.bracketed_paste(), Ordering::SeqCst);
             if let Some(daemon) = daemon.upgrade() {
                 daemon.publish_agents();
+                // *(step 17)* Nothing is typed without bracketed paste: its
+                // turning on is what the gate waits for.
+                if tracker.bracketed_paste() {
+                    daemon.output_kick(terminal);
+                }
             }
         }
     };

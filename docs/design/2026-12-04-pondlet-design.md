@@ -556,12 +556,73 @@ first-run dialog would swallow it), so delivery follows one rule:
    send the text inside `ESC[200~ … ESC[201~`. Otherwise send one line with newlines made
    spaces. Above 16 KiB, or when a single line would lose meaning, write the text to a file in
    the workspace's state directory and send "Read <path>".
+   *(step 17)* **Superseded: nothing is typed into a terminal that has not turned bracketed
+   paste on.** Without it the text arrives as keys: a menu or a dialog takes its characters as
+   choices (a `1`, a `y`), and an Enter is a choice made. So the gate (step 1) stays closed, with
+   the reason `its input has not turned bracketed paste on, so typed text would arrive as keys (a
+   menu would take them as its choices); nothing is typed until it does`, and the terminal's
+   turning it on wakes the gate (the terminal watcher sees `?2004h`; nothing polls). Every agent
+   CLI pondlet knows turns it on, and so does bash; a program that never does gets no typed
+   delivery, and `send --raw` is the person's way in. The one-line form above is still what
+   `compose` makes without bracketed paste, but the daemon no longer types it.
    *(step 4)* Control characters other than newline are removed first (a tab becomes spaces),
    so no message can carry an escape sequence, or the end of the paste, into the prompt. A line
    "would lose meaning" when the text has a code fence or an indented line. The file is
    `<config>/workspaces/<id>/mail/message-<ids>.md`.
 4. **Submit.** Send Enter as a *separate* write, after the paste echo settles (output quiet for
    150 ms, at most 1 s).
+   *(step 17)* **Superseded: Enter only once the screen shows the text.** The quiet wait pressed
+   Enter whether or not the text had arrived, which did harm twice with the real Codex
+   (2026-12-05). (E) Codex 0.171.0 opened on its own prompt, "Update available … › 1. Update
+   now (runs npm install -g @openai/codex) / 2. Skip …": the briefing's text went into the
+   prompt, which shows nothing typed, the Enter chose "Update now", and Codex upgraded itself
+   and exited. (F) With 0.174.0 under load, the text stayed in Codex's input line, unsent: Codex
+   on Windows reads a pasted text as a burst of keys, and takes an Enter it *reads* within 120
+   ms of the burst (`PASTE_ENTER_SUPPRESS_WINDOW`, `codex-rs/tui/src/bottom_pane/paste_burst.rs`)
+   as a line break; a program that reads its input late reads the text and an Enter written 150
+   ms after it back to back (measured with a stand-in, below). Now:
+   - Before the text goes in, the delivery subscribes to the terminal and builds its screen from
+     the replay (the screen model `peek` uses); after it, it feeds that screen each output. The
+     text **shows** when the end of it - its last 24 characters, every space and box-drawing
+     character taken out of both, so wrapping, indented continuation lines and frames do not
+     matter - appears on the screen (its rows and 200 lines of scrollback) one more time than
+     before the write; or a paste placeholder does (`[pasted`, any case: Codex's `[Pasted
+     Content 1234 chars]`, Claude Code's `[Pasted text #1 +12 lines]`). Text the screen already
+     held does not count.
+   - Once it shows, Enter is written when the output has paused 150 ms, counted from the
+     agent's own output (at most 1 s after it showed, for a program that never stops redrawing).
+     The text on the screen means the program has read it; the pause puts the Enter well past a
+     120 ms window counted from that read.
+   - Not shown within **10 s** of the write: Enter is **not** pressed. The other writers' bytes
+     held meanwhile go in, the agent's input is the person's again, and the person is told, on
+     the agent's row (`ls`: `needs you: …`), in `status` (`needs you`), in the TUI and on the
+     page (the delivery line): `typed, not sent: its screen did not show the text within 10 s,
+     so Enter was not pressed (it may be showing a question). Look with ``pondlet attach
+     <agent>``: press Enter there to send it, or clear it; nothing else is typed into it until
+     then`. The message stays `typing`, with the note `typed; Enter not pressed: the text did not
+     show on its screen`. The daemon's log names what it waited for (`… its screen did not show
+     the end of the text ("…") or a paste placeholder within 10 s: Enter not pressed; waiting
+     for it to show, for someone to type into it, or for it to end`).
+   - **Resolved** - and only then is anything else typed into that agent - by the first of:
+     the text showing later with nothing typed into the terminal since (Enter is pressed then,
+     after the same pause, and the delivery is confirmed as any other; the log says `the text
+     showed late; Enter pressed`); anyone typing into the terminal (a person attached, `send
+     --raw`: whatever they did - Enter, clearing the line, answering the question - the message
+     is theirs; it is `unconfirmed`, never typed again); or the agent ending (`undelivered`:
+     typed again at its next start, into a new process). The wait follows the terminal's output
+     and typing through one channel (a reader thread while a delivery is stuck; typing wakes
+     it), so nothing polls; a person typing into a screen that shows nothing of it resolves it.
+   - What this cannot tell: a program that shows the typed text somewhere other than at its
+     input (a menu that echoes it as a search, say) looks like a prompt; a program that hides
+     what is typed (a password prompt) never gets its Enter, and the person is told.
+   Tested in `crates/pondlet/tests/topology.rs`, `enter_waits_for_the_text_on_the_screen`, with
+   recording stand-ins: one opening on a menu whose default is destructive (one says it is
+   idle, as a hook could; one says nothing, `deliver = "unconfirmed"`, as in E) - no Enter and
+   no line break outside the paste reaches either, the person is told, nothing else is typed,
+   someone typing resolves one and the other's end resolves it; one that reads its input 1.5 s
+   late and takes an Enter read within 120 ms of other input as a line break (F) - it submits;
+   one that reads 12 s late - the person is told, and Enter is pressed when its screen shows
+   the text. On the base the menu stand-ins get the Enter and the late one a line break.
    *(polish)* Steps 3 and 4 are **one unit** with respect to every other writer to the same
    terminal: what a person attached or `send --raw` types between the paste and its Enter is
    held and written right after that Enter, so it is never glued onto the delivered message
@@ -594,10 +655,42 @@ first-run dialog would swallow it), so delivery follows one rule:
    typed onto the same line. For that source the check is instead: the terminal printed after
    the gate opened and before the text went in, or the output had not gone quiet (150 ms) when
    the echo wait ran out (1 s after the text) - either is the program busy, not an echo.
+   *(step 17)* The echo wait is now step 4's: the output did not pause within 1 s after the
+   text showed.
    What it cannot tell apart: work that starts the instant the text arrives and prints only a
    burst ending within the wait looks like an echo; an echo redrawing for over a second looks
    like work. Any other source (a hook, OSC 7501, a report, the backend) keeps the check as it
    was.
+
+*(step 17)* **An agent that never says it is ready.** An agent whose hooks are installed and
+have not been heard from has no free prompt as far as the gate knows (step 1), so mail waits -
+rightly, if it sits at a question. For the first 30 s after its start the delivery line says
+`waiting for its hooks to say it is ready (not heard from since it started)`; after that the
+person is told, as for a stuck delivery (`ls`, `status`, the TUI, the page): `the agent has not
+said it is ready; it may be showing a question: ``pondlet attach <agent>```. For Codex, which
+says nothing until a turn ends, it adds `(Codex says nothing until a turn ends: with deliver =
+"unconfirmed" its first message is typed once its screen is quiet)`. The gate asks the clock for
+that moment (the time the daemon already keeps for gates); it costs nothing while nothing
+waits, and the notice goes when its hooks speak or nothing waits any more.
+
+*(step 17)* **No update prompt for Codex.** pondlet starts Codex with `-c
+check_for_update_on_startup=false` (before the agent's own arguments; after alc's `--`) whenever
+it knows the agent runs Codex - the program or the alc launcher's `agent` is `codex`, or `hooks
+= "codex"` - **whatever its `hooks`**, since the prompt opens with or without them (E's agent
+had `hooks = "none"`); not when the agent's own arguments set the key. Codex's source
+(`codex-rs/core/src/config/mod.rs`): "When `true`, checks for Codex updates on startup and
+surfaces update prompts. Set to `false` only if your Codex updates are centrally managed.
+Defaults to `true`"; its reference (learn.chatgpt.com/docs/config-file/config-reference, read
+2026-12-05): "Check for Codex updates on startup". A `-c` lasts for the run; `config.toml` is
+not written. `pondlet check` says so in a note per agent; the daemon's log says what was done.
+`tui.disable_paste_burst` ("Disable burst-paste detection in the TUI (default: false)") is
+**not** set: with it off Codex would take each typed character as a key and a line break in a
+message as Enter. The other tools: Gemini CLI has `general.enableAutoUpdateNotification`
+("Enable update notification prompts", default `true`, geminicli docs `reference/configuration.md`)
+in its settings, which pondlet writes for a run only when it installs Gemini's hooks, and
+whether that notification takes keys is not documented - **open**; Claude Code, Qwen Code and
+Droid: no documented per-run switch for a start-up prompt was found - **open**. Step 4 keeps
+an Enter out of any of them.
 
 *(step 4)* A message's status is one of `undelivered`, `typing`, `delivered`, `unconfirmed`,
 `read` (handed over by `wait`, so not typed as well) and `cancelled` (its run ended, or its
@@ -1972,7 +2065,7 @@ member can be privileged; the loader does not read the key.
 
 1. The name appears in: crate and binary names, one `pub const APP` in the core, and what is
    derived from it (team file name, env prefix, config dir).
-2. Every subprocess takes an argument vector, never a shell string. *(step 17)* The one
+2. Every subprocess takes an argument vector, never a shell string. *(step 17, A)* The one
    exception: an agent's `run` that names a `.cmd` or `.bat` file, which only `cmd.exe` can run
    (6.2, "Finding the agent's program").
 3. Every path from a client is canonicalised and confined before use.

@@ -28,6 +28,29 @@ The messages below are pondlet's own words. Start with `pondlet status <agent>` 
 | `its hook says it is working` / `its osc says it is working` | The agent shows `done` from a report made in the middle of a turn, but its hook or OSC 7501 has not said the turn ended. Typing waits for that; a report never opens the gate. |
 | `it has drawn nothing yet` | An agent with `deliver = "unconfirmed"` and no hook or OSC 7501 has printed nothing since it started, or its activity guess is not `idle`. |
 | `something was typed into it since its last output` | The same kind of agent: input went in after its last output, so its quiet says nothing about its prompt. |
+| `its input has not turned bracketed paste on, so typed text would arrive as keys (a menu would take them as its choices); nothing is typed until it does` | The program has not turned bracketed paste on. Every agent CLI pondlet knows does, once it shows its prompt; a program at a menu or a dialog may not. Look with `pondlet attach <agent>`. A program that never turns it on gets nothing typed; `pondlet send --raw` types into it. |
+| `waiting for its hooks to say it is ready (not heard from since it started)` | Its hooks are installed and have not spoken yet. After 30 s this becomes the `needs you` notice below. |
+
+### `needs you` on an agent's row
+
+`pondlet ls` puts it in the agent's `LAST` column and `pondlet status <agent>` on a `needs you`
+line; the TUI and the page show it where they show why mail waits.
+
+- `typed, not sent: its screen did not show the text within 10 s, so Enter was not pressed (it
+  may be showing a question). Look with ``pondlet attach <agent>``: press Enter there to send it,
+  or clear it; nothing else is typed into it until then`. The message was typed, but the
+  agent's screen never showed it: a menu, a dialog, an update prompt, or a program reading its
+  input very late. pondlet did not press Enter, so nothing was chosen. Attach and look: if the
+  text is in its input line, press Enter; if a question is showing, answer it yourself (the
+  text went into the question, which ignores it, or into nothing). Anything you type there
+  settles the message as `unconfirmed`; it is not typed again. If the text shows by itself
+  later, pondlet presses Enter then. If the agent ends, the message is typed again at its next
+  start. Nothing else is typed into the agent until one of these happens.
+- `the agent has not said it is ready; it may be showing a question: ``pondlet attach
+  <agent>```. Its hooks are installed and have said nothing for 30 s, so nothing is typed into
+  it. Attach and look: a first-run screen, a sign-in, a folder-trust or update question waits
+  for you. Codex says nothing until its first turn ends: give it `deliver = "unconfirmed"` to have
+  its first message typed once its screen is quiet.
 
 A message that was typed but never confirmed is `unconfirmed`. It is never typed again by
 pondlet: look at the agent (`pondlet peek <agent>`) and, if it did not take it, send it again.

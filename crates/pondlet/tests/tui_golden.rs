@@ -48,6 +48,7 @@ fn agent(name: &str, parent: Option<&str>, state: AgentState, source: Source) ->
         last_output_ms: Some(NOW - 2_000),
         inbox: Inbox::default(),
         delivery: None,
+        attention: None,
         added: false,
         last_report: None,
         exit: None,

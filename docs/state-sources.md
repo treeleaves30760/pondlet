@@ -74,7 +74,23 @@ other sources: OSC 7501 if it prints it, else `deliver = "unconfirmed"`.
 
 Codex says when a turn ends but never when one starts, so a delivery to Codex is confirmed when
 the turn it started ends within the 5-second confirmation window, else it stays `unconfirmed`;
-its first message waits for its first turn end unless it has `deliver = "unconfirmed"`.
+its first message waits for its first turn end unless it has `deliver = "unconfirmed"`. After
+30 s of that, `ls` and `status` say `needs you: the agent has not said it is ready; it may be
+showing a question: pondlet attach <agent>` (with the same advice about `deliver`). The same
+notice appears for any agent whose hooks are installed and have said nothing for 30 s.
+
+pondlet starts Codex with `-c check_for_update_on_startup=false` whenever it knows the agent
+runs Codex (its program, the alc launcher's `agent`, or `hooks = "codex"`), with any `hooks`
+setting, `none` included: otherwise Codex can open on "Update available … › 1. Update now (runs
+npm install -g @openai/codex)", a prompt that takes the first Enter. Codex's own words for the
+key: "When `true`, checks for Codex updates on startup and surfaces update prompts … Defaults to
+`true`" (its source, `codex-rs/core/src/config/mod.rs`). Your own `-c
+check_for_update_on_startup=…` in `run` is kept. It lasts for the run; `config.toml` is not
+written. `pondlet check` lists it as a note. For Claude Code, Gemini CLI, Qwen Code and Droid
+pondlet adds nothing: no per-run switch for a start-up prompt is documented that it could cite
+(Gemini CLI's `general.enableAutoUpdateNotification` is a settings key, and whether its
+notification takes keys is not documented). Whatever a tool shows, pondlet presses Enter only
+once the agent's screen shows the typed text ([concepts.md](concepts.md#inbox-messages-and-the-delivery-rule)).
 
 Gemini CLI, unconfirmed: that empty output from a hook is neutral (pondlet prints `{}` for it),
 where its system files are, that hooks run only in a trusted folder, and whether its environment

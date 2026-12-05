@@ -641,14 +641,33 @@ fn check(ctx: &Ctx, path: Option<&Path>) -> Result<Done, CliError> {
         lines.push_str(&ctx.paint(paint, &escape_for_terminal(&finding.to_string())));
         lines.push('\n');
     }
+    // *(step 17)* What pondlet adds to an agent's start (Codex: no update
+    // prompt), said where the team file is checked.
+    let notes: Vec<String> = team
+        .as_ref()
+        .map(|team| {
+            team.agents
+                .iter()
+                .filter_map(crate::hooks::start_note)
+                .collect()
+        })
+        .unwrap_or_default();
     let json = json!({
         "file": file,
         "valid": errors.is_empty(),
         "errors": errors.iter().map(finding_json).collect::<Vec<_>>(),
         "warnings": warnings.iter().map(finding_json).collect::<Vec<_>>(),
+        "notes": notes,
     });
     match team {
         Some(team) => {
+            for note in &notes {
+                lines.push_str(&format!(
+                    "{} {}\n",
+                    ctx.paint(Paint::Dim, "note:"),
+                    escape_for_terminal(note)
+                ));
+            }
             lines.push_str(&format!(
                 "{} {}: {} agent(s), {} channel(s), {} wire(s), {} workflow(s){}\n",
                 ctx.paint(Paint::Green, "ok"),
@@ -817,6 +836,10 @@ fn agent_state_cell(agent: &AgentView) -> (String, Paint) {
 }
 
 fn last_cell(agent: &AgentView) -> String {
+    // *(step 17)* What the person must look at comes first.
+    if let Some(attention) = &agent.attention {
+        return format!("needs you: {attention}");
+    }
     if let Some(report) = &agent.last_report {
         let mark = if report.blocked { "blocked" } else { "report" };
         return format!("{mark} → {}: {}", report.to, report.text);
@@ -1119,7 +1142,14 @@ fn agent_detail(ctx: &Ctx, agent: &AgentView) -> String {
             agent.inbox.undelivered, agent.inbox.unconfirmed, agent.inbox.total
         ),
     ));
-    if let Some(why) = &agent.delivery {
+    if let Some(attention) = &agent.attention {
+        lines.push(field("needs you", escape_for_terminal(attention)));
+    }
+    if let Some(why) = agent
+        .delivery
+        .as_ref()
+        .filter(|why| agent.attention.as_ref() != Some(*why))
+    {
         lines.push(field("delivery", format!("waits: {why}")));
     }
     for message in agent

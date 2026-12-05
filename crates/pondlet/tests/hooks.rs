@@ -78,6 +78,10 @@ fn main() {
             "a_codex_turn_end_heard_twice_counts_once",
             a_codex_turn_end_heard_twice_counts_once,
         ),
+        (
+            "an_agent_that_never_says_it_is_ready_is_said_to_be_so",
+            an_agent_that_never_says_it_is_ready_is_said_to_be_so,
+        ),
     ]);
 }
 
@@ -387,6 +391,13 @@ mod hookstub {
             Path::new(&format!("{name}.config")),
             &json!({"commands": config.commands, "notify": config.notify}).to_string(),
         );
+        // Every agent CLI turns bracketed paste on (step 17: nothing is
+        // typed into a terminal that has not).
+        {
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(b"\x1b[?2004h");
+            let _ = out.flush();
+        }
         say(&format!("READY {name}"));
         fire(&config, &name, "start", "");
 
@@ -446,7 +457,12 @@ mod hookstub {
                 Ok(0) | Err(_) => std::process::exit(0),
                 Ok(_) => {}
             }
-            let text = line.trim().to_owned();
+            let text = line
+                .trim()
+                .trim_start_matches("\x1b[200~")
+                .trim_end_matches("\x1b[201~")
+                .trim()
+                .to_owned();
             if text.is_empty() {
                 continue;
             }
@@ -1027,7 +1043,9 @@ fn the_alc_launcher_composes_with_hooks() {
         ["--no-share", "codex", "--provider", "openai", "--", "-c"]
     );
     assert!(argv[6].starts_with("notify=["), "{argv:?}");
-    assert_eq!(argv[7], "--yolo");
+    // *(step 17)* Codex: no update prompt, also through alc.
+    assert_eq!(argv[7..9], ["-c", "check_for_update_on_startup=false"]);
+    assert_eq!(argv[9], "--yolo");
     let lead_argv: Vec<String> = serde_json::from_str(&env.wait_file("lead.alc-argv")).unwrap();
     assert_eq!(
         lead_argv[..6],
@@ -1668,17 +1686,12 @@ fn a_hooks_turn_end_settles_a_submitted_message() {
 fn a_codex_turn_end_heard_twice_counts_once() {
     let env = Env::new();
     env.write_team(&format!(
-        "[workspace]
-name = \"t\"
-{}{}         [[wire]]
-from = \"cx\"
-to = \"sink\"
-",
+        "[workspace]\nname = \"t\"\n{}{}\
+         [[wire]]\nfrom = \"cx\"\nto = \"sink\"\n",
         entry(
             "cx",
             "codex",
-            "deliver = \"unconfirmed\"
-role_text = \"You write the parser.\""
+            "deliver = \"unconfirmed\"\nrole_text = \"You write the parser.\""
         ),
         entry_with("sink", "claude", &["--auto-stop"], ""),
     ));
@@ -1720,4 +1733,85 @@ role_text = \"You write the parser.\""
     );
     let log = std::fs::read_to_string(env.config.join("serve.log")).unwrap_or_default();
     assert_eq!(log.matches("repeats the end of turn").count(), 2, "{log}");
+}
+
+/// *(step 17)* Hooks installed, never heard from, a briefing waiting: before
+/// `NOT_READY_MS` the delivery says it waits for the hooks; after it, the
+/// person is told in plain words, in `status`, `ls` and the agent view the
+/// TUI and the page draw. Codex is started without its update prompt.
+fn an_agent_that_never_says_it_is_ready_is_said_to_be_so() {
+    let env = Env::new();
+    env.write_team(&format!(
+        "[workspace]\nname = \"t\"\n{}",
+        entry("cx", "codex", "role_text = \"You write the parser.\""),
+    ));
+    let started = Instant::now();
+    up(&env, &[]);
+    let mut client = user(&env);
+
+    // Started with -c check_for_update_on_startup=false, before its own
+    // arguments; the notify door as before.
+    let argv: Vec<String> = serde_json::from_str(&env.wait_file("cx.argv")).unwrap();
+    let at = argv
+        .iter()
+        .position(|arg| arg == "check_for_update_on_startup=false")
+        .unwrap_or_else(|| panic!("no update switch: {argv:?}"));
+    assert_eq!(argv[at - 1], "-c", "{argv:?}");
+
+    let early = await_agent(&env, &mut client, "cx", "the briefing waiting", |agent| {
+        agent.inbox.undelivered == 1 && agent.delivery.is_some()
+    });
+    if started.elapsed() < Duration::from_secs(25) {
+        assert!(early.attention.is_none(), "{early:#?}");
+        assert!(
+            early
+                .delivery
+                .as_deref()
+                .unwrap()
+                .starts_with("waiting for its hooks to say it is ready"),
+            "{early:#?}"
+        );
+    }
+    // The clock comes back at the bound: no request needed to see it.
+    let told = await_agent(&env, &mut client, "cx", "the person told", |agent| {
+        agent.attention.is_some()
+    });
+    let text = told.attention.unwrap();
+    assert!(
+        text.starts_with(
+            "the agent has not said it is ready; it may be showing a question: `pondlet \
+             attach cx`"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("deliver = \"unconfirmed\""), "{text}");
+    assert_eq!(told.delivery.as_deref(), Some(text.as_str()));
+    assert!(
+        started.elapsed() >= Duration::from_secs(29),
+        "told too early"
+    );
+    let listed = env.run(&["ls"]).stdout;
+    // The row is cut to the width; `status` has the whole text.
+    assert!(listed.contains("needs you: the agent has not"), "{listed}");
+    let shown = env.run(&["status", "cx"]).stdout;
+    assert!(shown.contains("needs you"), "{shown}");
+    assert!(shown.contains("pondlet attach cx"), "{shown}");
+    assert!(
+        got(&env, "cx").is_empty(),
+        "typed into it: {:?}",
+        got(&env, "cx")
+    );
+
+    // Its hook speaks (a turn ended): told no more.
+    ctl(&env, "cx", "stop ready");
+    await_agent(&env, &mut client, "cx", "the notice gone", |agent| {
+        agent.attention.is_none()
+    });
+    let check = env.run(&["check"]);
+    assert!(
+        check
+            .stdout
+            .contains("note: cx: Codex is started with -c check_for_update_on_startup=false"),
+        "{check:#?}"
+    );
 }

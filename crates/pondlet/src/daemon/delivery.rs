@@ -13,14 +13,14 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use pondlet_core::delivery::{
-    CONFIRM_MS, Compose, ECHO_MAX_MS, ECHO_QUIET_MS, Gate, GateInput, coalesce, compose, gate,
-    read_pointer,
+    CONFIRM_MS, Compose, Echo, Gate, GateInput, NOT_READY_MS, NOT_SEEN_MS, SEEN_MAX_MS,
+    SEEN_QUIET_MS, coalesce, compose, gate, read_pointer, sanitize,
 };
 use pondlet_core::mail::{Mail, MailStatus};
 use pondlet_core::run::{Part, Refused, Reservation};
 use pondlet_core::{AgentState, Deliver, RunOutcome, RunRecord, Source, StateView, now_ms};
 
-use super::{AgentRt, Daemon, Key, Ordering, lock, spawn, state_key};
+use super::{AgentRt, Daemon, Key, Ordering, StuckWake, lock, spawn, state_key};
 
 /// A generation counter and a condition variable: waiters sleep until
 /// something changed, then look again. Nothing polls.
@@ -136,6 +136,10 @@ impl Daemon {
             deliver: rt.spec.deliver,
             last_output_ms,
             last_typed_ms,
+            bracketed_paste: rt
+                .run
+                .as_ref()
+                .is_some_and(|run| run.modes.bracketed_paste.load(Ordering::SeqCst)),
         }
     }
 
@@ -165,17 +169,54 @@ impl Daemon {
                         .then(|| "the run is held (the loop guard); it waits".to_owned());
                     if !waiting && let Some(rt) = ws.agents.get_mut(&key.1) {
                         rt.gate = note;
+                        rt.not_ready = None;
                     }
                     return;
                 }
                 None => return,
             };
             self.wakes_gate.fetch_add(1, Ordering::Relaxed);
-            let decision = gate(&input);
+            let mut decision = gate(&input);
             let Some(rt) = ws.agents.get_mut(&key.1) else {
                 return;
             };
-            let before = rt.gate.clone();
+            let before = (rt.gate.clone(), rt.not_ready.clone());
+            // *(step 17)* Hooks installed and never heard from: the gate is
+            // closed because nothing says the prompt is free, and after
+            // `NOT_READY_MS` the person is told why it may not be (design
+            // 6.2). The clock comes back at that time; nothing polls.
+            let mut ready_wake = None;
+            rt.not_ready = None;
+            if let (Gate::Closed { why }, Some(run), Some(hooks)) =
+                (&mut decision, rt.run.as_ref(), rt.hooks.as_ref())
+                && hooks.installed
+                && !hooks.heard
+                && input.turn.is_none()
+            {
+                let at = run.started_ms + NOT_READY_MS;
+                if input.now_ms < at {
+                    *why = "waiting for its hooks to say it is ready (not heard from since it \
+                            started)"
+                        .to_owned();
+                    ready_wake = Some(at);
+                } else {
+                    let codex = hooks.tool.as_deref() == Some(crate::hooks::codex::TOOL);
+                    let text = format!(
+                        "the agent has not said it is ready; it may be showing a question: \
+                         `{app} attach {agent}`{}",
+                        if codex {
+                            ". (Codex says nothing until a turn ends: with deliver = \
+                             \"unconfirmed\" its first message is typed once its screen is quiet)"
+                        } else {
+                            ""
+                        },
+                        app = pondlet_core::APP,
+                        agent = key.1,
+                    );
+                    *why = text.clone();
+                    rt.not_ready = Some(text);
+                }
+            }
             // *(wp22a)* A gate on the activity source alone that output can
             // open ("it has drawn nothing yet", "something was typed into it
             // since its last output") is looked at again on the terminal's
@@ -197,9 +238,10 @@ impl Daemon {
                 }
                 Gate::WaitUntil { why, .. } | Gate::Closed { why } => rt.gate = Some(why.clone()),
             }
-            (decision, before != rt.gate, armed)
+            let changed = before != (rt.gate.clone(), rt.not_ready.clone());
+            (decision, changed, armed, ready_wake)
         };
-        let (decision, changed, armed) = decision;
+        let (decision, changed, armed, ready_wake) = decision;
         if let Some((modes, seen)) = armed {
             modes.kick_on_output.store(true, Ordering::SeqCst);
             // Output that came between reading the gate's input and arming
@@ -225,6 +267,10 @@ impl Daemon {
             Gate::Closed { .. } => {
                 lock(&self.gate_due).remove(key);
             }
+        }
+        if let Some(at) = ready_wake {
+            lock(&self.gate_due).insert(key.clone(), at);
+            self.clock.wake_at(at);
         }
         if changed {
             self.publish_agents();
@@ -300,15 +346,20 @@ impl Daemon {
         let ids: Vec<u64> = prepared.parts.iter().map(|mail| mail.id).collect();
         let cell = self.states.cell(&state_key(&key.0, &key.1));
 
-        // Step 3: write.
+        // Step 3: write. *(step 17)* The agent's screen is followed from
+        // before the text goes in, so its showing the text can be told from
+        // what was there already.
         let bracketed = prepared.modes.bracketed_paste.load(Ordering::SeqCst);
-        let bytes = match compose(&prepared.text, bracketed) {
-            Compose::Inline(bytes) => bytes,
+        let (bytes, typed) = match compose(&prepared.text, bracketed) {
+            Compose::Inline(bytes) => (bytes, sanitize(&prepared.text)),
             Compose::ViaFile => match self.write_mail_file(key, &ids, &prepared.text) {
-                Ok(path) => match compose(&read_pointer(&path), bracketed) {
-                    Compose::Inline(bytes) => bytes,
-                    Compose::ViaFile => path.into_bytes(),
-                },
+                Ok(path) => {
+                    let pointer = read_pointer(&path);
+                    match compose(&pointer, bracketed) {
+                        Compose::Inline(bytes) => (bytes, pointer),
+                        Compose::ViaFile => (path.clone().into_bytes(), path),
+                    }
+                }
                 Err(error) => {
                     self.end_round(key, prepared.round, false);
                     self.settle(
@@ -320,6 +371,16 @@ impl Daemon {
                     return;
                 }
             },
+        };
+        let Some(mut watch) = Watch::start(&self.backend, &prepared.terminal, &typed) else {
+            self.end_round(key, prepared.round, false);
+            self.settle(
+                key,
+                &ids,
+                MailStatus::Undelivered,
+                Some("its terminal could not be followed".to_owned()),
+            );
+            return;
         };
         // *(wp22a)* Output between the gate opening and the text going in
         // cannot be the echo of it.
@@ -344,60 +405,85 @@ impl Daemon {
                 return;
             }
         };
-        let written = now_ms();
+        let typed_ms = prepared.modes.last_typed_ms.load(Ordering::SeqCst);
         // The text is in the terminal: the run's round is spent, whatever
         // happens to the Enter (a message is never typed twice).
         self.end_round(key, prepared.round, true);
 
-        // Step 4: submit, once the echo has settled (`settled`: the output
-        // went quiet, rather than the wait running out).
-        let settled = loop {
-            let last = prepared
-                .modes
-                .last_output_ms
-                .load(Ordering::SeqCst)
-                .max(written);
-            let quiet_at = last + ECHO_QUIET_MS;
-            let target = quiet_at.min(written + ECHO_MAX_MS);
-            let now = now_ms();
-            if now >= target {
-                break now >= quiet_at;
+        // Step 4: submit - only once the screen shows the text, and its
+        // output has then paused (`settled`), counted from its own output.
+        let shown = watch.until_seen(&self.backend, &prepared.terminal, NOT_SEEN_MS);
+        // When the text showed, for the log: what step 4 waited for.
+        let mut shown_ms = now_ms();
+        let entered = match shown {
+            Shown::Seen => {
+                let settled = watch.pause(&self.backend, &prepared.terminal);
+                // Step 6 again: whatever it is doing now, Enter is not
+                // pressed into a program that turned busy or blocked while
+                // the text went in.
+                if let Some(why) = turned_busy(
+                    prepared.activity_only,
+                    &cell.view(),
+                    settled,
+                    output_before_text,
+                ) {
+                    drop(unit);
+                    self.settle(
+                        key,
+                        &ids,
+                        MailStatus::Unconfirmed,
+                        Some(format!(
+                            "the text was typed, but {why} before Enter; Enter was not pressed"
+                        )),
+                    );
+                    return;
+                }
+                // From the Enter on, a report from the agent settles these
+                // (see `topology::hand_up`), so they are marked before it.
+                self.mark_submitted(key, &ids, prepared.briefing);
+                let entered = now_ms();
+                if let Err(error) = unit.finish(true) {
+                    self.end_briefing_mark(key);
+                    self.settle(
+                        key,
+                        &ids,
+                        MailStatus::Unconfirmed,
+                        Some(format!("the text was typed but Enter failed: {error}")),
+                    );
+                    return;
+                }
+                entered
             }
-            std::thread::sleep(Duration::from_millis(target - now));
+            Shown::Ended => {
+                drop(unit);
+                self.settle(
+                    key,
+                    &ids,
+                    MailStatus::Undelivered,
+                    Some("typed, but it ended before its screen showed the text".to_owned()),
+                );
+                return;
+            }
+            Shown::NotYet => {
+                // Not seen: no Enter. The agent's input is the person's now
+                // (what they typed meanwhile goes in); nothing else is typed
+                // into it until this is resolved.
+                drop(unit);
+                match self.stuck(
+                    key,
+                    &ids,
+                    (&prepared.modes, &prepared.terminal, prepared.briefing),
+                    &mut watch,
+                    typed_ms,
+                ) {
+                    Some(entered) => {
+                        shown_ms = entered;
+                        entered
+                    }
+                    None => return,
+                }
+            }
         };
-        // Step 6 again: whatever it is doing now, Enter is not pressed into
-        // a program that turned busy or blocked while the text went in.
-        if let Some(why) = turned_busy(
-            prepared.activity_only,
-            &cell.view(),
-            settled,
-            output_before_text,
-        ) {
-            drop(unit);
-            self.settle(
-                key,
-                &ids,
-                MailStatus::Unconfirmed,
-                Some(format!(
-                    "the text was typed, but {why} before Enter; Enter was not pressed"
-                )),
-            );
-            return;
-        }
-        // From the Enter on, a report from the agent settles these (see
-        // `topology::hand_up`), so they are marked before it is pressed.
-        self.mark_submitted(key, &ids, prepared.briefing);
-        let entered = now_ms();
-        if let Err(error) = unit.finish(true) {
-            self.end_briefing_mark(key);
-            self.settle(
-                key,
-                &ids,
-                MailStatus::Unconfirmed,
-                Some(format!("the text was typed but Enter failed: {error}")),
-            );
-            return;
-        }
         self.deliveries.fetch_add(1, Ordering::Relaxed);
         if prepared.briefing {
             self.stamp_briefing(key, prepared.modes.last_typed_ms.load(Ordering::SeqCst));
@@ -432,14 +518,17 @@ impl Daemon {
         };
         self.settle(key, &ids, status, note);
         self.log(&format!(
-            "{}/{}: {} message(s) {:?} {} ({} bytes{})",
+            "{}/{}: {} message(s) {:?} {} ({} bytes{}; the text showed {} ms after it was \
+             typed, Enter {} ms after)",
             key.0,
             key.1,
             ids.len(),
             ids,
             status,
             bytes.len(),
-            if bracketed { ", bracketed paste" } else { "" }
+            if bracketed { ", bracketed paste" } else { "" },
+            shown_ms.saturating_sub(typed_ms),
+            entered.saturating_sub(typed_ms)
         ));
     }
 
@@ -690,6 +779,366 @@ impl Daemon {
     }
 }
 
+impl Daemon {
+    /// *(step 17)* A delivery whose text did not show on the agent's screen
+    /// within [`NOT_SEEN_MS`]: Enter was not pressed. The person is told;
+    /// the delivery stays (nothing else is typed into the agent) until it
+    /// is resolved, following the terminal's output - no clock, no poll:
+    ///
+    /// - the text shows and nothing was typed meanwhile: Enter is pressed
+    ///   now, and the delivery goes on to its confirmation (`Some` time);
+    /// - anyone typed into the terminal (a person attached, `send --raw`):
+    ///   it is theirs - `unconfirmed`, never typed again;
+    /// - the agent ended: `undelivered`, typed again at its next start.
+    fn stuck(
+        &self,
+        key: &Key,
+        ids: &[u64],
+        (modes, terminal, briefing): (&super::Modes, &pondlet_core::TerminalId, bool),
+        watch: &mut Watch,
+        typed_ms: u64,
+    ) -> Option<u64> {
+        let told = format!(
+            "typed, not sent: its screen did not show the text within {} s, so Enter was not \
+             pressed (it may be showing a question). Look with `{} attach {}`: press Enter \
+             there to send it, or clear it; nothing else is typed into it until then",
+            NOT_SEEN_MS / 1000,
+            pondlet_core::APP,
+            key.1
+        );
+        self.set_stuck(key, Some(told), ids);
+        self.log(&format!(
+            "{}/{}: message(s) {ids:?} typed; its screen did not show the end of the text \
+             ({:?}) or a paste placeholder within {} s: Enter not pressed; waiting for it to \
+             show, for someone to type into it, or for it to end",
+            key.0,
+            key.1,
+            watch.echo.needle(),
+            NOT_SEEN_MS / 1000
+        ));
+        let typed_by_other = || modes.last_typed_ms.load(Ordering::SeqCst) > typed_ms;
+        // From here the terminal's output comes through a channel that
+        // typing wakes too (`Modes::type_in`): a person typing into a
+        // screen that shows nothing of it still resolves this.
+        let (wake, wakes) = std::sync::mpsc::channel();
+        *lock(&modes.stuck_wake) = Some(wake.clone());
+        watch.follow_into(&self.backend, terminal, wake);
+        let outcome = loop {
+            if typed_by_other() {
+                break Err((
+                    MailStatus::Unconfirmed,
+                    "typed; Enter was not pressed (its screen did not show the text), then \
+                     someone typed into it: it is theirs",
+                ));
+            }
+            if watch.seen() {
+                // Its output pauses first, as when it was seen in time.
+                let cap = Instant::now() + Duration::from_millis(SEEN_MAX_MS);
+                let mut gone = false;
+                loop {
+                    let left = cap.saturating_duration_since(Instant::now());
+                    let wait = left.min(Duration::from_millis(SEEN_QUIET_MS));
+                    if wait.is_zero() {
+                        break;
+                    }
+                    match wakes.recv_timeout(wait) {
+                        Ok(woke) => gone = !watch.take(woke),
+                        Err(_) => break,
+                    }
+                    if gone {
+                        break;
+                    }
+                }
+                if !gone {
+                    self.mark_submitted(key, ids, briefing);
+                    let entered = now_ms();
+                    match modes.enter_if_untouched(&self.backend, terminal, typed_ms) {
+                        Ok(true) => break Ok(entered),
+                        Ok(false) => {
+                            self.end_briefing_mark(key);
+                            continue;
+                        }
+                        Err(_) => {
+                            self.end_briefing_mark(key);
+                            break Err((
+                                MailStatus::Unconfirmed,
+                                "typed; its text showed late, and Enter could not be written",
+                            ));
+                        }
+                    }
+                }
+            }
+            let alive = match wakes.recv() {
+                Ok(woke) => watch.take(woke),
+                Err(_) => false,
+            };
+            if !alive {
+                break Err((
+                    MailStatus::Undelivered,
+                    "typed, but Enter was never pressed (its screen did not show the text) \
+                     and it ended",
+                ));
+            }
+        };
+        lock(&modes.stuck_wake).take();
+        self.set_stuck(key, None, ids);
+        match outcome {
+            Ok(entered) => {
+                self.log(&format!(
+                    "{}/{}: message(s) {ids:?}: the text showed late; Enter pressed",
+                    key.0, key.1
+                ));
+                Some(entered)
+            }
+            Err((status, note)) => {
+                self.settle(key, ids, status, Some(note.to_owned()));
+                self.log(&format!(
+                    "{}/{}: message(s) {ids:?} {status}: {note}",
+                    key.0, key.1
+                ));
+                None
+            }
+        }
+    }
+
+    /// Sets (or clears) what the person is told about a stuck delivery,
+    /// with the messages' own note, and publishes it.
+    fn set_stuck(&self, key: &Key, told: Option<String>, ids: &[u64]) {
+        {
+            let mut registry = lock(&self.registry);
+            let Some(ws) = registry.workspaces.get_mut(&key.0) else {
+                return;
+            };
+            if told.is_some() {
+                let now = now_ms();
+                for id in ids {
+                    let _ = ws.mail.set_status(
+                        *id,
+                        MailStatus::Typing,
+                        now,
+                        Some(
+                            "typed; Enter not pressed: the text did not show on its screen"
+                                .to_owned(),
+                        ),
+                    );
+                }
+            }
+            if let Some(rt) = ws.agents.get_mut(&key.1) {
+                rt.stuck = told;
+            }
+        }
+        self.publish_agents();
+    }
+}
+
+/// *(step 17)* The agent's screen, followed through one delivery: built
+/// from the terminal's replay before the text goes in, then fed each
+/// output. Whether it shows the text is [`Echo`]'s question.
+struct Watch {
+    /// `None` once [`Watch::follow_into`] handed it to a reader thread.
+    stream: Option<pondlet_core::ByteStream>,
+    screen: pondlet_term::screen::Screen,
+    echo: Echo,
+    before: (usize, usize),
+    lines: usize,
+    size: pondlet_core::Size,
+}
+
+/// How the wait for the text ended.
+enum Shown {
+    Seen,
+    NotYet,
+    Ended,
+}
+
+impl Watch {
+    /// Scrollback kept in the count beside the screen itself, so a line
+    /// that scrolls off the top still counts as there before.
+    const SCROLLBACK: usize = 200;
+
+    fn start(
+        backend: &pondlet_term::PtyBackend,
+        terminal: &pondlet_core::TerminalId,
+        typed: &str,
+    ) -> Option<Self> {
+        let size = pondlet_core::Backend::list(backend)
+            .ok()?
+            .into_iter()
+            .find(|info| info.id == *terminal)?
+            .size;
+        let stream = pondlet_core::Backend::subscribe(backend, terminal).ok()?;
+        let mut screen = pondlet_term::screen::Screen::new(size.cols, size.rows);
+        screen.feed(&stream.replay);
+        let echo = Echo::for_text(typed);
+        let lines = usize::from(size.rows) + Self::SCROLLBACK;
+        let before = echo.count(&screen.lines(lines));
+        Some(Self {
+            stream: Some(stream),
+            screen,
+            echo,
+            before,
+            lines,
+            size,
+        })
+    }
+
+    fn seen(&self) -> bool {
+        Echo::seen(self.before, self.echo.count(&self.screen.lines(self.lines)))
+    }
+
+    /// Takes the next output, waiting at most `timeout` (`None`: until there
+    /// is some). `false`: the terminal is gone. A subscriber that fell
+    /// behind starts again from a fresh replay.
+    fn next(
+        &mut self,
+        backend: &pondlet_term::PtyBackend,
+        terminal: &pondlet_core::TerminalId,
+        timeout: Option<Duration>,
+    ) -> bool {
+        let Some(stream) = self.stream.as_ref() else {
+            return false;
+        };
+        let got = match timeout {
+            Some(timeout) => stream.recv_timeout(timeout),
+            None => stream.recv(),
+        };
+        match got {
+            Ok(chunk) => {
+                self.screen.feed(&chunk);
+                true
+            }
+            Err(pondlet_core::RecvError::Timeout) => true,
+            Err(pondlet_core::RecvError::Lagged) => {
+                match pondlet_core::Backend::subscribe(backend, terminal) {
+                    Ok(stream) => {
+                        let mut screen =
+                            pondlet_term::screen::Screen::new(self.size.cols, self.size.rows);
+                        screen.feed(&stream.replay);
+                        self.screen = screen;
+                        self.stream = Some(stream);
+                        true
+                    }
+                    Err(_) => false,
+                }
+            }
+            Err(pondlet_core::RecvError::Closed) => false,
+        }
+    }
+
+    /// Hands the terminal's output to a thread of its own that sends it to
+    /// `wake` (with typing, [`StuckWake::Typed`], on the same channel). The
+    /// thread ends with the terminal, or at its next output once nobody
+    /// listens.
+    fn follow_into(
+        &mut self,
+        backend: &Arc<pondlet_term::PtyBackend>,
+        terminal: &pondlet_core::TerminalId,
+        wake: std::sync::mpsc::Sender<StuckWake>,
+    ) {
+        let Some(mut stream) = self.stream.take() else {
+            let _ = wake.send(StuckWake::Gone);
+            return;
+        };
+        let backend = Arc::clone(backend);
+        let terminal = terminal.clone();
+        spawn("stuck-follow", move || {
+            loop {
+                let next = match stream.recv() {
+                    Ok(chunk) => StuckWake::Output(chunk),
+                    Err(pondlet_core::RecvError::Lagged) => {
+                        match pondlet_core::Backend::subscribe(&*backend, &terminal) {
+                            Ok(fresh) => {
+                                let replay = fresh.replay.clone();
+                                stream = fresh;
+                                StuckWake::Reset(replay)
+                            }
+                            Err(_) => StuckWake::Gone,
+                        }
+                    }
+                    Err(_) => StuckWake::Gone,
+                };
+                let gone = matches!(next, StuckWake::Gone);
+                if wake.send(next).is_err() || gone {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Takes one wake into the screen. `false`: the terminal is gone.
+    fn take(&mut self, woke: StuckWake) -> bool {
+        match woke {
+            StuckWake::Output(chunk) => self.screen.feed(&chunk),
+            StuckWake::Reset(replay) => {
+                let mut screen = pondlet_term::screen::Screen::new(self.size.cols, self.size.rows);
+                screen.feed(&replay);
+                self.screen = screen;
+            }
+            StuckWake::Typed => {}
+            StuckWake::Gone => return false,
+        }
+        true
+    }
+
+    /// Follows the output until the text shows, at most `bound_ms`.
+    fn until_seen(
+        &mut self,
+        backend: &pondlet_term::PtyBackend,
+        terminal: &pondlet_core::TerminalId,
+        bound_ms: u64,
+    ) -> Shown {
+        let deadline = Instant::now() + Duration::from_millis(bound_ms);
+        loop {
+            if self.seen() {
+                return Shown::Seen;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Shown::NotYet;
+            }
+            if !self.next(backend, terminal, Some(left)) {
+                return if self.seen() {
+                    Shown::Seen
+                } else {
+                    Shown::Ended
+                };
+            }
+        }
+    }
+
+    /// After the text showed: waits for the output to pause
+    /// [`SEEN_QUIET_MS`], at most [`SEEN_MAX_MS`]. `true`: it paused.
+    fn pause(
+        &mut self,
+        backend: &pondlet_term::PtyBackend,
+        terminal: &pondlet_core::TerminalId,
+    ) -> bool {
+        let cap = Instant::now() + Duration::from_millis(SEEN_MAX_MS);
+        loop {
+            let left = cap.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            let wait = left.min(Duration::from_millis(SEEN_QUIET_MS));
+            let Some(stream) = self.stream.as_ref() else {
+                return false;
+            };
+            match stream.recv_timeout(wait) {
+                Ok(chunk) => self.screen.feed(&chunk),
+                Err(pondlet_core::RecvError::Timeout) => {
+                    return wait == Duration::from_millis(SEEN_QUIET_MS);
+                }
+                Err(pondlet_core::RecvError::Lagged) => {
+                    if !self.next(backend, terminal, Some(Duration::ZERO)) {
+                        return false;
+                    }
+                }
+                Err(_) => return false,
+            }
+        }
+    }
+}
+
 use super::runs;
 
 /// Step 6 again, just before Enter: why Enter must not be pressed, if it
@@ -701,9 +1150,9 @@ use super::runs;
 /// `working` only means "it printed something in the last 3 s" - and every
 /// shell and agent CLI prints the text typed into it. That echo is not the
 /// program turning busy: the output counts as busy only when it began
-/// before the text went in (after the gate opened), or when it did not go
-/// quiet within the echo wait (150 ms of quiet, at most 1 s after the
-/// text). What this cannot tell apart: a program that starts work of its
+/// before the text went in (after the gate opened), or when it did not
+/// pause once the text showed (150 ms of quiet, at most 1 s after it
+/// showed, *(step 17)*). What this cannot tell apart: a program that starts work of its
 /// own the moment the text arrives and prints only a short burst that ends
 /// within the wait looks like an echo (and gets its Enter); an echo that
 /// keeps redrawing for over a second looks like work (and does not).
@@ -719,8 +1168,8 @@ fn turned_busy(
         }
         if !settled {
             return Some(format!(
-                "its terminal was still printing {} s after the text (more than an echo)",
-                ECHO_MAX_MS / 1000
+                "its terminal was still printing {} s after the text showed (more than an echo)",
+                SEEN_MAX_MS / 1000
             ));
         }
         return None;

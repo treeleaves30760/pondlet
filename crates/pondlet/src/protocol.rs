@@ -791,6 +791,11 @@ pub struct AgentView {
     /// when there is waiting mail.
     #[serde(default)]
     pub delivery: Option<String>,
+    /// *(step 17)* Something the person must look at for the agent to go on:
+    /// a message typed whose Enter was not pressed (its screen did not show
+    /// the text), or an agent whose hooks have not said it is ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attention: Option<String>,
     /// Added at run time (`agent add`) rather than by the team file.
     #[serde(default)]
     pub added: bool,
