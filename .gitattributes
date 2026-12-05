@@ -1,0 +1,22 @@
+# Text files are LF in the repository and in every checkout, whatever
+# core.autocrlf says (Git for Windows sets it to true): tests compare files
+# byte for byte, and the page's first load has a byte limit.
+* text=auto eol=lf
+
+# The .cmd examples stay LF too; cmd.exe reads LF-only batch files correctly
+# as long as they use no labels (goto, call :label), and these use none.
+
+# Binary types: none is committed yet. Never converted, never diffed as text.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.webp  binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.pdf   binary
+*.zip   binary
+*.gz    binary
+*.exe   binary
