@@ -548,6 +548,8 @@ fn every_request_under_every_permission_set() {
         "layout-apply",
         "init",
         "resize",
+        // *(wp23)* The top-agent rule: the person and the top agent only.
+        "run-let-through",
     ];
     let keys: Vec<String> = modstub::requests(None).iter().map(modstub::key).collect();
     for (index, set) in sets.iter().enumerate() {

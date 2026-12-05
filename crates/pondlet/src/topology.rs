@@ -291,6 +291,26 @@ fn run_text(ctx: &Ctx, run: &RunView) -> String {
             "your next `pondlet send` (to an agent or a channel) resumes it".to_owned(),
         ));
     }
+    // *(wp23)* The loop guard held a message and the top agent decides.
+    if let Some(top) = &run.waiting_on {
+        let question = run
+            .question
+            .as_deref()
+            .unwrap_or("the loop guard held a message");
+        lines.push(crate::output::field(
+            ctx.style,
+            "held",
+            &format!("waits on {top}: {}", escape_for_terminal(question)),
+            Paint::BoldYellow,
+            ctx.width,
+        ));
+        lines.push(field(
+            "",
+            "it goes to you if the top agent does not step in; you may too (`pondlet run \
+             let-through`, a `pondlet send`, or `pondlet run stop`)"
+                .to_owned(),
+        ));
+    }
     if let Some(reason) = &run.reason {
         lines.push(field("ended", escape_for_terminal(reason)));
     }
@@ -327,11 +347,14 @@ pub fn run_start(ctx: &Ctx, workflow: &str, task: &str) -> Result<Done, CliError
     ))
 }
 
-/// *(step 5)* The run's line for `ls`: there is one when it waits on you.
+/// *(step 5)* The run's line for `ls`: there is one when it waits on you,
+/// *(wp23)* or on its top agent (the loop guard held a message).
 pub fn run_brief(ctx: &Ctx, run: &RunView) -> String {
-    if !run.waiting_on_you {
-        return String::new();
-    }
+    let who = match (&run.waiting_on, run.waiting_on_you) {
+        (_, true) => "you",
+        (Some(top), false) => top.as_str(),
+        (None, false) => return String::new(),
+    };
     let question = run
         .question
         .as_deref()
@@ -339,7 +362,7 @@ pub fn run_brief(ctx: &Ctx, run: &RunView) -> String {
     // The question gets the room the prefix leaves, counted in cells (the
     // prefix's width depends on the run's id and state); it is cut after a
     // whole word, as the LAST column is.
-    let prefix = format!("{} ({}) waits on you:", run.id, run.state);
+    let prefix = format!("{} ({}) waits on {who}:", run.id, run.state);
     let question = escape_for_terminal(&question.replace('\n', " "));
     let room = ctx.width.saturating_sub(crate::output::width(&prefix) + 1);
     let first_word = question.split(' ').next().unwrap_or("");
@@ -370,13 +393,27 @@ pub fn run_status(ctx: &Ctx, run: Option<String>) -> Result<Done, CliError> {
     ))
 }
 
-pub fn run_stop(ctx: &Ctx, run: Option<String>) -> Result<Done, CliError> {
+pub fn run_stop(ctx: &Ctx, run: Option<String>, reason: Option<String>) -> Result<Done, CliError> {
     let dir = Some(ctx.dir_string()?);
     let mut client = ctx.client()?;
-    let view: RunView = client.call(&Request::RunStop { dir, run })?;
+    let view: RunView = client.call(&Request::RunStop { dir, run, reason })?;
     Ok(Done::new(
         serde_json::to_value(&view).unwrap_or_default(),
         format!("stopped {}; the agents stay, idle\n", view.id),
+    ))
+}
+
+/// *(wp23)* `run let-through`: the held run goes on.
+pub fn run_let_through(ctx: &Ctx, run: Option<String>) -> Result<Done, CliError> {
+    let dir = Some(ctx.dir_string()?);
+    let mut client = ctx.client()?;
+    let view: RunView = client.call(&Request::RunLetThrough { dir, run })?;
+    Ok(Done::new(
+        serde_json::to_value(&view).unwrap_or_default(),
+        format!(
+            "{} goes on; the held message is typed once more (a round)\n",
+            view.id
+        ),
     ))
 }
 
@@ -492,10 +529,25 @@ pub fn trail_line(record: &RunRecord) -> (u64, String, String) {
             if *blocked { "blocked" } else { "asks you" }.into(),
             one(question),
         ),
-        RunRecord::Resumed { at_ms, by } => (
+        RunRecord::Held {
+            at_ms,
+            from,
+            to,
+            on,
+            why,
+            ..
+        } => (
+            *at_ms,
+            "held".into(),
+            format!("{from} → {to} looped; waits on {on}: {}", one(why)),
+        ),
+        RunRecord::Resumed { at_ms, by, how } => (
             *at_ms,
             "resumed".into(),
-            format!("{by} answered; the run goes on"),
+            format!(
+                "{by} {}; the run goes on",
+                how.as_deref().unwrap_or("answered")
+            ),
         ),
         RunRecord::Ended {
             at_ms,

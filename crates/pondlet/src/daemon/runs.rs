@@ -1,8 +1,14 @@
 //! Workflow runs (design 6.4) with the deterministic half of the built-in
 //! top agent (6.3): the task is posted at the workflow's `enter`, wires and
 //! channels carry it, the run finishes when anything reaches `finish`;
-//! `max_rounds` counts deliveries, `timeout` is wall-clock, and the same
-//! text delivered to the same agent twice ends it as `out-of-rounds`.
+//! `max_rounds` counts deliveries, `timeout` is wall-clock.
+//!
+//! *(wp23)* The same text from the same sender to the same agent a second
+//! time (the loop guard) no longer ends the run: the delivery is not made
+//! and the run is *held* ([`Hold`]) - nothing of the run is typed - and
+//! waits on the team's top agent, which is told and may let it through
+//! once, send another instruction, or stop the run; when the top agent
+//! cannot or does not, the run waits on the person instead.
 //!
 //! One run at a time per workspace: mail carries no run of its own on the
 //! wire into an agent's prompt, so two runs through the same agents could
@@ -17,9 +23,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use pondlet_core::event_log::JsonlFile;
-use pondlet_core::mail::MailStatus;
-use pondlet_core::run::{RunLimits, generate_run_id, is_run_id, run_log, run_log_path};
-use pondlet_core::team::Workflow;
+use pondlet_core::mail::{Mail, MailStatus, Via};
+use pondlet_core::run::{LoopTrip, RunLimits, generate_run_id, is_run_id, run_log, run_log_path};
+use pondlet_core::team::{Start, Workflow};
 use pondlet_core::{Action, RunOutcome, RunRecord, now_ms};
 
 use super::{Caller, Daemon, ErrorBody, Ws, code, invalid, lock};
@@ -41,6 +47,8 @@ pub(crate) struct RunRt {
     pub blocked: bool,
     /// *(step 5)* The conductor's bookkeeping for this run.
     pub brain: super::conductor::RunBrain,
+    /// *(wp23)* The loop guard held a delivery: the run waits.
+    pub hold: Option<Hold>,
     log: JsonlFile,
     /// Lines written to the log: what changed, as the conductor's stall
     /// check counts it.
@@ -84,10 +92,248 @@ pub(super) fn resume(run: &mut RunRt, by: &str) -> bool {
             &RunRecord::Resumed {
                 at_ms: now_ms(),
                 by: by.to_owned(),
+                how: None,
             },
         );
     }
     waited
+}
+
+/// *(wp23)* How long an agent CLI that is the top agent has to act on a loop
+/// it was handed (from when the loop was caught) before the run goes to the
+/// person. Waited for by the daemon's clock, never by polling.
+pub const TOP_AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// [`TOP_AGENT_WAIT`] in milliseconds; a test shortens it with
+/// `<APP>_TEST_TOP_AGENT_WAIT_MS`.
+pub(super) fn top_agent_wait_ms() -> u64 {
+    std::env::var(pondlet_core::env_var("TEST_TOP_AGENT_WAIT_MS"))
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .unwrap_or(TOP_AGENT_WAIT.as_secs() * 1000)
+}
+
+/// *(wp23)* Who a held run waits on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum On {
+    /// The team's top agent (an agent CLI, or the conductor), by name.
+    Top(String),
+    /// The person.
+    Person,
+}
+
+/// *(wp23)* A run the loop guard held: the delivery it refused, and who
+/// the run waits on to decide.
+#[derive(Debug, Clone)]
+pub(crate) struct Hold {
+    pub trip: LoopTrip,
+    pub on: On,
+    /// Why it waits on the person (the top agent: "asked to step in").
+    pub why: String,
+    /// Rounds used when it was held.
+    pub round: u32,
+    /// The looped message, still waiting in its recipient's inbox.
+    pub mail: u64,
+    /// The message that told an agent top agent, until it is typed.
+    pub notice: Option<u64>,
+    /// When it was held.
+    pub since_ms: u64,
+    /// When the top agent's time to act is up.
+    pub deadline_ms: Option<u64>,
+}
+
+/// What to do once the registry lock is let go, after a loop was held.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Followup {
+    Nothing,
+    /// Look at the top agent's gate: its notice is waiting.
+    Kick(super::Key),
+    /// Ask the conductor's brain: the loop is its next trigger.
+    Consult,
+}
+
+/// `ms` as a person reads a wait: "40 s", "10 min".
+pub(super) fn wait_words(ms: u64) -> String {
+    if ms < 120_000 {
+        format!("{} s", ms.div_ceil(1000))
+    } else {
+        format!("{} min", ms / 60_000)
+    }
+}
+
+/// What an agent CLI that is the top agent is told about a loop: what
+/// looped, and the exact commands to let it through, redirect, or stop.
+pub(super) fn notice_text(run: &str, trip: &LoopTrip, rounds: u32, max: Option<u32>) -> String {
+    let app = pondlet_core::APP;
+    let (text, cut) = match trip.text.char_indices().nth(2000) {
+        Some((at, _)) => (&trip.text[..at], "…"),
+        None => (trip.text.as_str(), ""),
+    };
+    let used = match max {
+        Some(max) => format!("{rounds} of {max} rounds used"),
+        None => format!("{rounds} rounds used"),
+    };
+    format!(
+        "The loop guard held a message in {run}: '{from}' sent '{to}' the same text twice, so it \
+         was not typed again. The text:\n{text}{cut}\n\
+         The run waits on you, its top agent ({used}). Within {wait}, do one:\n\
+         - let it through once: `{app} run let-through`\n\
+         - send another instruction instead (the repeated message is dropped): `{app} send \
+         <agent> \"<message>\"`\n\
+         - stop the run: `{app} run stop --reason \"<why>\"`\n\
+         If you do none of these, or report instead, the run goes to the person.",
+        from = trip.from,
+        to = trip.to,
+        wait = wait_words(top_agent_wait_ms()),
+    )
+}
+
+/// What a held run waits on its top agent for, or the person for.
+pub(crate) fn held_question(from: &str, to: &str, text: &str, on: &str, why: &str) -> String {
+    let what = format!(
+        "'{from}' sent '{to}' the same text twice; the loop guard held it: \"{}\"",
+        pondlet_core::state::one_line(text, 200)
+    );
+    if on == "user" {
+        format!(
+            "{what}. It came to you: {why}. Let it through once (`{APP} run let-through`), send \
+             another instruction (your next `{APP} send`; the repeat is dropped), or `{APP} run \
+             stop`",
+            APP = pondlet_core::APP
+        )
+    } else {
+        format!("{what}. {on}, the top agent, decides")
+    }
+}
+
+/// The run held for `agent`: its id, when the run's mail for `agent` may
+/// not be typed now. Nothing of a held run is typed except into the top
+/// agent it waits on.
+pub(super) fn held_for(ws: &Ws, agent: &str) -> Option<String> {
+    let run = ws.run.as_ref()?;
+    let hold = run.hold.as_ref()?;
+    (hold.on != On::Top(agent.to_owned())).then(|| run.id.clone())
+}
+
+/// The run's hold moves to the person (or, `hold` given, the run is held
+/// on the person from the start): it waits on them with the loop and `why`
+/// as its question; the top agent's notice, if not typed yet, is dropped.
+/// Returns whether it changed anything.
+pub(super) fn hold_on_person(ws: &mut Ws, hold: Option<Hold>, why: &str) -> bool {
+    let Some(run) = ws.run.as_mut() else {
+        return false;
+    };
+    let Some(mut hold) = hold.or_else(|| run.hold.take()) else {
+        return false;
+    };
+    hold.on = On::Person;
+    why.clone_into(&mut hold.why);
+    hold.deadline_ms = None;
+    let notice = hold.notice.take();
+    run.waiting_on_you = true;
+    run.question = Some(held_question(
+        &hold.trip.from,
+        &hold.trip.to,
+        &hold.trip.text,
+        "user",
+        why,
+    ));
+    record(
+        run,
+        &RunRecord::Held {
+            at_ms: now_ms(),
+            from: hold.trip.from.clone(),
+            to: hold.trip.to.clone(),
+            text: hold.trip.text.clone(),
+            round: run.limits.rounds,
+            on: "user".to_owned(),
+            why: why.to_owned(),
+        },
+    );
+    let run_id = run.id.clone();
+    run.hold = Some(hold);
+    if let Some(id) = notice {
+        cancel_waiting(ws, id, &format!("{run_id} went to the person: {why}"));
+    }
+    true
+}
+
+/// A message still waiting is cancelled, with why.
+fn cancel_waiting(ws: &mut Ws, id: u64, why: &str) {
+    if ws
+        .mail
+        .get(id)
+        .is_some_and(|mail| mail.status == MailStatus::Undelivered)
+    {
+        let _ = ws
+            .mail
+            .set_status(id, MailStatus::Cancelled, now_ms(), Some(why.to_owned()));
+    }
+}
+
+/// The held run goes on: `by` let the looped message through once
+/// (`let_through`), or sent another instruction (the looped message is
+/// dropped). Returns whether the run was held.
+pub(super) fn unhold(ws: &mut Ws, by: &str, let_through: bool) -> bool {
+    let Some(run) = ws.run.as_mut() else {
+        return false;
+    };
+    let Some(hold) = run.hold.take() else {
+        return false;
+    };
+    if hold.on == On::Person {
+        run.waiting_on_you = false;
+        run.question = None;
+    }
+    let how = if let_through {
+        run.limits.let_through(&hold.trip);
+        "let it through once".to_owned()
+    } else {
+        "sent another instruction; the repeated message was dropped".to_owned()
+    };
+    record(
+        run,
+        &RunRecord::Resumed {
+            at_ms: now_ms(),
+            by: by.to_owned(),
+            how: Some(how),
+        },
+    );
+    let run_id = run.id.clone();
+    if !let_through {
+        cancel_waiting(
+            ws,
+            hold.mail,
+            &format!("the loop guard held it; {by} sent another instruction"),
+        );
+    }
+    if let Some(id) = hold.notice {
+        cancel_waiting(ws, id, &format!("{run_id} went on: {by} stepped in"));
+    }
+    true
+}
+
+/// *(wp23)* Something `caller` sent while a run goes: the user's message
+/// resumes a run that waits on them, and goes on with one held by the loop
+/// guard (the looped message is dropped); so does a message from the top
+/// agent the held run waits on. Returns whether the run changed (the
+/// caller publishes `runs` and looks at every gate again).
+pub(super) fn resume_by(ws: &mut Ws, caller: &super::Caller) -> bool {
+    let name = caller.name();
+    let is_user = *caller == super::Caller::User;
+    let waited_on = ws
+        .run
+        .as_ref()
+        .and_then(|run| run.hold.as_ref())
+        .is_some_and(|hold| hold.on == On::Top(name.clone()));
+    if !is_user && !waited_on {
+        return false;
+    }
+    let mut changed = unhold(ws, &name, false);
+    if is_user && let Some(run) = ws.run.as_mut() {
+        changed |= resume(run, "user");
+    }
+    changed
 }
 
 /// At the daemon's first `up` of a workspace: a run the previous daemon
@@ -165,6 +411,8 @@ fn view_from_log(id: &str, records: &[RunRecord], workflow: Option<&Workflow>) -
         waiting_on_you: false,
         question: None,
         consulting: false,
+        waiting_on: None,
+        held: None,
         enter: workflow
             .map(|w| format!("#{}", w.enter))
             .unwrap_or_default(),
@@ -201,8 +449,31 @@ fn view_from_log(id: &str, records: &[RunRecord], workflow: Option<&Workflow>) -
                     view.state = "blocked".to_owned();
                 }
             }
+            RunRecord::Held {
+                from,
+                to,
+                text,
+                round,
+                on,
+                why,
+                ..
+            } => {
+                let on_you = on == "user";
+                view.waiting_on_you = on_you;
+                view.waiting_on = (!on_you).then(|| on.clone());
+                view.question = Some(held_question(from, to, text, on, why));
+                view.held = Some(crate::protocol::HeldView {
+                    from: from.clone(),
+                    to: to.clone(),
+                    text: text.clone(),
+                    round: *round,
+                    why: on_you.then(|| why.clone()),
+                });
+            }
             RunRecord::Resumed { .. } => {
                 view.waiting_on_you = false;
+                view.waiting_on = None;
+                view.held = None;
                 view.question = None;
                 view.state = "running".to_owned();
             }
@@ -215,6 +486,8 @@ fn view_from_log(id: &str, records: &[RunRecord], workflow: Option<&Workflow>) -
                 view.ended_at_ms = Some(*at_ms);
                 view.reason.clone_from(reason);
                 view.waiting_on_you = false;
+                view.waiting_on = None;
+                view.held = None;
                 view.question = None;
             }
             _ => {}
@@ -293,6 +566,31 @@ impl Daemon {
                 // again for the ones still ahead.
                 self.clock.wake_at(deadline);
             }
+            // *(wp23)* The top agent's time to act on a loop.
+            let hold_due = ws
+                .run
+                .as_ref()
+                .and_then(|run| run.hold.as_ref())
+                .and_then(|hold| match &hold.on {
+                    On::Top(top) => hold
+                        .deadline_ms
+                        .map(|at| (top.clone(), at, at.saturating_sub(hold.since_ms))),
+                    On::Person => None,
+                });
+            if let Some((top, at, wait)) = hold_due {
+                if at <= now {
+                    self.top_gave_up(
+                        ws,
+                        &format!(
+                            "{top}, the top agent, did not act within {}",
+                            wait_words(wait)
+                        ),
+                    );
+                    ended = true;
+                } else {
+                    self.clock.wake_at(at);
+                }
+            }
         }
         drop(registry);
         if ended {
@@ -330,8 +628,32 @@ impl Daemon {
             waiting_on_you: run.waiting_on_you,
             enter: format!("#{}", run.workflow.enter),
             finish: format!("#{}", run.workflow.finish),
-            question: run.question.clone(),
+            // While the top agent decides about a loop, the question says
+            // what it decides about.
+            question: run.question.clone().or_else(|| {
+                run.hold.as_ref().and_then(|hold| match &hold.on {
+                    On::Top(top) => Some(held_question(
+                        &hold.trip.from,
+                        &hold.trip.to,
+                        &hold.trip.text,
+                        top,
+                        &hold.why,
+                    )),
+                    On::Person => None,
+                })
+            }),
             consulting: run.brain.in_flight.is_some(),
+            waiting_on: run.hold.as_ref().and_then(|hold| match &hold.on {
+                On::Top(top) => Some(top.clone()),
+                On::Person => None,
+            }),
+            held: run.hold.as_ref().map(|hold| crate::protocol::HeldView {
+                from: hold.trip.from.clone(),
+                to: hold.trip.to.clone(),
+                text: hold.trip.text.clone(),
+                round: hold.round,
+                why: (hold.on == On::Person).then(|| hold.why.clone()),
+            }),
         }
     }
 
@@ -422,6 +744,7 @@ impl Daemon {
                 question: None,
                 blocked: false,
                 brain: super::conductor::RunBrain::default(),
+                hold: None,
                 log,
                 records: AtomicU64::new(0),
             };
@@ -532,6 +855,7 @@ impl Daemon {
         caller: &Caller,
         workspace: &str,
         run: Option<&str>,
+        reason: Option<&str>,
     ) -> Result<RunView, ErrorBody> {
         self.check(
             caller,
@@ -555,15 +879,312 @@ impl Daemon {
                 )
                 .next(format!("{} run log {id}", pondlet_core::APP)));
             }
+            // *(wp23)* With why, when the one who stops it says.
+            let why = reason
+                .map(str::trim)
+                .filter(|why| !why.is_empty())
+                .map(|why| format!(": {}", pondlet_core::state::one_line(why, 300)))
+                .unwrap_or_default();
             self.end_run(
                 ws,
                 RunOutcome::Stopped,
-                format!("stopped by {}", caller.name()),
+                format!("stopped by {}{why}", caller.name()),
             );
             self.run_view(ws, &id)?
         };
         self.publish_agents();
         Ok(view)
+    }
+
+    /// *(wp23)* `run-let-through`: the run the loop guard held goes on, and
+    /// the message it held is typed once more (a round, as every delivery).
+    /// The person may, and the workspace's top agent while the run waits on
+    /// it; nobody else. When the run waits on the person (the top agent did
+    /// not or could not decide, or the same loop came back), only the person
+    /// may: the top agent letting the same loop through again and again
+    /// would be the loop.
+    pub(super) fn run_let_through(
+        self: &Arc<Self>,
+        caller: &Caller,
+        workspace: &str,
+        run: Option<&str>,
+    ) -> Result<RunView, ErrorBody> {
+        let view = {
+            let mut registry = lock(&self.registry);
+            let ws = registry
+                .workspaces
+                .get_mut(workspace)
+                .ok_or_else(|| ErrorBody::new(code::NOT_FOUND, "the workspace is not up"))?;
+            let top = ws.team.root.clone();
+            let refuse = |why: String| {
+                self.log(&format!(
+                    "{workspace}: refused {} by the top-agent rule: letting a looped message \
+                     through ({why})",
+                    caller.name()
+                ));
+                ErrorBody::new(
+                    code::REFUSED,
+                    format!(
+                        "refused by the top-agent rule: only the person and the top agent may \
+                         let a looped message through; {why}"
+                    ),
+                )
+                .next(format!("{} run status", pondlet_core::APP))
+            };
+            let is_top = match caller {
+                Caller::User => false,
+                Caller::Agent { agent, .. } if top.as_deref() == Some(agent.as_str()) => true,
+                Caller::Agent { agent, .. } => {
+                    return Err(refuse(format!(
+                        "'{agent}' is not the top agent{}",
+                        top.as_deref()
+                            .map(|top| format!(" ('{top}' is)"))
+                            .unwrap_or_default()
+                    )));
+                }
+                Caller::Mod { mod_id, .. } => {
+                    return Err(refuse(format!("mod '{mod_id}' is neither")));
+                }
+            };
+            let id = Self::which_run(ws, run)?;
+            let Some(going) = ws.run.as_ref().filter(|going| going.id == id) else {
+                let view = self.run_view(ws, &id)?;
+                return Err(ErrorBody::new(
+                    code::NOT_RUNNING,
+                    format!("{id} is not going; it ended as {}", view.state),
+                )
+                .next(format!("{} run log {id}", pondlet_core::APP)));
+            };
+            let Some(hold) = going.hold.as_ref() else {
+                return Err(ErrorBody::new(
+                    code::INVALID,
+                    format!("{id} is not held by the loop guard; there is nothing to let through"),
+                )
+                .next(format!("{} run status", pondlet_core::APP)));
+            };
+            if is_top && hold.on == On::Person {
+                return Err(refuse(format!(
+                    "{id} waits on the person now ({})",
+                    hold.why
+                )));
+            }
+            unhold(ws, &caller.name(), true);
+            self.run_view(ws, &id)?
+        };
+        self.log(&format!(
+            "{workspace}: {} let the looped message of {} through once",
+            caller.name(),
+            view.id
+        ));
+        self.publish_runs(workspace);
+        self.kick_waiting(workspace);
+        Ok(view)
+    }
+
+    /// Looks at the gate of every agent with mail waiting: a held run went on.
+    pub(super) fn kick_waiting(self: &Arc<Self>, workspace: &str) {
+        let keys: Vec<super::Key> = lock(&self.registry)
+            .workspaces
+            .get(workspace)
+            .map(|ws| {
+                ws.agents
+                    .keys()
+                    .filter(|name| {
+                        ws.mail
+                            .inbox(name)
+                            .any(|mail| mail.status == MailStatus::Undelivered)
+                    })
+                    .map(|name| (workspace.to_owned(), name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for key in keys {
+            self.kick(&key);
+        }
+        self.publish_agents();
+    }
+
+    /// *(wp23)* The loop guard refused `mail` (`trip`): the run is held and
+    /// waits on its top agent, which is told - an agent CLI by a message in
+    /// its prompt, the conductor by its brain's next trigger - unless it
+    /// cannot step in (it is part of the loop, not running, blocked, has no
+    /// brain), the same loop came back after it stepped in, or the run
+    /// already waits on the person: then the person is told. Under the
+    /// lock; says what to do once it is let go.
+    pub(super) fn hold_loop(&self, ws: &mut Ws, trip: LoopTrip, mail: u64) -> Followup {
+        let Some(run) = ws.run.as_ref() else {
+            return Followup::Nothing;
+        };
+        let run_id = run.id.clone();
+        let top = ws.team.root.clone();
+        let decided: Result<String, String> = if trip.again {
+            Err(format!(
+                "the same loop came back after {} stepped in",
+                top.as_deref().unwrap_or("the top agent")
+            ))
+        } else if run.waiting_on_you {
+            Err("the run already waits on you".to_owned())
+        } else {
+            match top {
+                None => Err("the team has no top agent".to_owned()),
+                Some(top) => self.may_step_in(ws, &top, &trip).map(|()| top),
+            }
+        };
+        let hold = Hold {
+            round: run.limits.rounds,
+            trip,
+            on: On::Person,
+            why: String::new(),
+            mail,
+            notice: None,
+            since_ms: now_ms(),
+            deadline_ms: None,
+        };
+        let workspace = ws.workspace.id.clone();
+        let top = match decided {
+            Ok(top) => top,
+            Err(why) => {
+                self.log(&format!(
+                    "{workspace}: {run_id}: {}; it waits on you: {why}",
+                    hold.trip.reason()
+                ));
+                hold_on_person(ws, Some(hold), &why);
+                return Followup::Nothing;
+            }
+        };
+        let conductor = super::conductor::brain_of(ws, &top);
+        let now = now_ms();
+        let deadline = match &conductor {
+            // The brain is asked at most twice, each within its timeout;
+            // the bound is past both.
+            Some((_, timeout)) => {
+                now + 2 * u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX / 4)
+                    + top_agent_wait_ms()
+            }
+            None => now + top_agent_wait_ms(),
+        };
+        let notice = conductor.is_none().then(|| {
+            notice_text(
+                &run_id,
+                &hold.trip,
+                ws.run.as_ref().map_or(0, |run| run.limits.rounds),
+                ws.run.as_ref().and_then(|run| run.limits.max_rounds),
+            )
+        });
+        let Some(run) = ws.run.as_mut() else {
+            return Followup::Nothing;
+        };
+        run.limits.handed_over(&hold.trip);
+        record(
+            run,
+            &RunRecord::Held {
+                at_ms: now,
+                from: hold.trip.from.clone(),
+                to: hold.trip.to.clone(),
+                text: hold.trip.text.clone(),
+                round: run.limits.rounds,
+                on: top.clone(),
+                why: "asked to step in".to_owned(),
+            },
+        );
+        let trigger = super::conductor::Trigger::Loop {
+            from: hold.trip.from.clone(),
+            to: hold.trip.to.clone(),
+            text: hold.trip.text.clone(),
+        };
+        run.hold = Some(Hold {
+            on: On::Top(top.clone()),
+            why: "asked to step in".to_owned(),
+            deadline_ms: Some(deadline),
+            ..hold
+        });
+        self.clock.wake_at(deadline);
+        self.log(&format!(
+            "{workspace}: {run_id}: the loop guard held a message; the run waits on {top}, the top \
+             agent"
+        ));
+        let Some(text) = notice else {
+            run.brain.pending.push_back(trigger);
+            return Followup::Consult;
+        };
+        let message = Mail {
+            id: 0,
+            to: top.clone(),
+            from: pondlet_core::APP.to_owned(),
+            via: Via::Direct,
+            text,
+            at_ms: now,
+            status: MailStatus::Undelivered,
+            status_at_ms: None,
+            note: None,
+            run: None,
+        };
+        match super::topology::queue(ws, message) {
+            Ok(id) => {
+                if let Some(hold) = ws.run.as_mut().and_then(|run| run.hold.as_mut()) {
+                    hold.notice = Some(id);
+                }
+                Followup::Kick((workspace, top))
+            }
+            Err(error) => {
+                let why = format!("{top} could not be told: {}", error.message);
+                self.log(&format!("{workspace}: {run_id}: it waits on you: {why}"));
+                hold_on_person(ws, None, &why);
+                Followup::Nothing
+            }
+        }
+    }
+
+    /// Whether `top` can step in on `trip`, or why not.
+    fn may_step_in(&self, ws: &Ws, top: &str, trip: &LoopTrip) -> Result<(), String> {
+        if trip.from == top || trip.to == top {
+            return Err(format!("the top agent '{top}' is part of the loop"));
+        }
+        let Some(rt) = ws.agents.get(top) else {
+            return Err(format!("the top agent '{top}' is not in the team"));
+        };
+        if matches!(rt.spec.start, Start::Conductor { .. }) {
+            if super::conductor::brain_of(ws, top).is_none() {
+                return Err(format!("the conductor '{top}' has no brain to ask"));
+            }
+            if ws.run.as_ref().is_some_and(|run| run.blocked) {
+                return Err("the conductor's brain is blocked".to_owned());
+            }
+            return Ok(());
+        }
+        if rt.run.is_none() {
+            return Err(format!("the top agent '{top}' is not running"));
+        }
+        let state = self
+            .states
+            .cell(&super::state_key(&ws.workspace.id, top))
+            .view_at(now_ms())
+            .state;
+        if state == pondlet_core::AgentState::Blocked {
+            return Err(format!("the top agent '{top}' is blocked"));
+        }
+        Ok(())
+    }
+
+    /// The run held on the top agent goes to the person, with why. Under
+    /// the lock.
+    pub(super) fn top_gave_up(&self, ws: &mut Ws, why: &str) {
+        let waited_on_top = ws
+            .run
+            .as_ref()
+            .and_then(|run| run.hold.as_ref())
+            .is_some_and(|hold| matches!(hold.on, On::Top(_)));
+        if waited_on_top && hold_on_person(ws, None, why) {
+            self.log(&format!(
+                "{}: the held run waits on you now: {why}",
+                ws.workspace.id
+            ));
+            self.changes.notify();
+            self.bus.publish(pondlet_core::bus::Event::for_workspace(
+                pondlet_core::bus::Topic::Runs,
+                ws.workspace.id.clone(),
+            ));
+        }
     }
 
     /// `run-status`: the run's view, as much of it as `caller` may read
@@ -672,6 +1293,8 @@ fn readable_record(caller: &Caller, ws: &Ws, run: &str, record: &RunRecord) -> b
                     .as_deref()
                     .is_some_and(|from| may_read_from(caller, ws, from))
         }
+        // *(wp23)* A held message: as the message itself.
+        RunRecord::Held { from, to, .. } => to == me || may_read_from(caller, ws, from),
         RunRecord::BrainAsked { .. }
         | RunRecord::BrainReplied { .. }
         | RunRecord::Conducted { .. } => false,
@@ -691,8 +1314,23 @@ fn readable_record(caller: &Caller, ws: &Ws, run: &str, record: &RunRecord) -> b
 /// user is quoted there), nor the text a message on `finish` carried
 /// through the reason the run ended.
 fn readable_view(caller: &Caller, ws: &Ws, mut view: RunView) -> RunView {
-    if !matches!(caller, Caller::Agent { .. }) {
+    let Caller::Agent { agent: me, .. } = caller else {
         return view;
+    };
+    // *(wp23)* The held message's text, as the message's own rule.
+    if let Some(held) = view.held.as_mut()
+        && held.to != *me
+        && !may_read_from(caller, ws, &held.from)
+    {
+        "(a message you may not read)".clone_into(&mut held.text);
+        let on = view.waiting_on.as_deref().unwrap_or("user");
+        view.question = Some(held_question(
+            &held.from,
+            &held.to,
+            &held.text,
+            on,
+            held.why.as_deref().unwrap_or_default(),
+        ));
     }
     if let Some(question) = &view.question
         && let Some((author, _)) = question.split_once(" reported, and no wire routes it: ")

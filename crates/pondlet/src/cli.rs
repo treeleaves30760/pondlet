@@ -282,11 +282,12 @@ pub enum Command {
         #[arg(short = 'n', long)]
         lines: Option<usize>,
     },
-    /// Run a workflow: post a task at its `enter`; status, stop, log.
+    /// Run a workflow: post a task at its `enter`; status, stop, log,
+    /// let-through.
     #[command(
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
-        after_help = "Examples:\n  pondlet run review fix the flaky test in parser.rs\n  pondlet run status\n  pondlet run log\n  pondlet run stop run-7qk2m9xb\n\nOne run at a time per workspace. It ends as finished (something reached its\nfinish channel), stopped, timed-out, out-of-rounds or failed (an agent died)."
+        after_help = "Examples:\n  pondlet run review fix the flaky test in parser.rs\n  pondlet run status\n  pondlet run log\n  pondlet run stop run-7qk2m9xb\n  pondlet run let-through\n\nOne run at a time per workspace. It ends as finished (something reached its\nfinish channel), stopped, timed-out, out-of-rounds or failed (an agent died).\nA message the loop guard caught (the same text from the same sender to the\nsame agent twice) is held: the run waits on the top agent, then on you."
     )]
     Run {
         #[command(subcommand)]
@@ -731,8 +732,23 @@ pub enum RunCommand {
         run: Option<String>,
     },
     /// Stop a run; the agents stay, idle, and its waiting mail is dropped.
-    #[command(after_help = "Examples:\n  pondlet run stop\n  pondlet run stop run-7qk2m9xb")]
+    #[command(
+        after_help = "Examples:\n  pondlet run stop\n  pondlet run stop run-7qk2m9xb\n  pondlet run stop --reason \"the reviewer keeps asking the same thing\""
+    )]
     Stop {
+        /// The run (default: the one going).
+        run: Option<String>,
+        /// Why: said in how the run ended.
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
+    },
+    /// The run the loop guard held goes on: the held message is typed once
+    /// more. For you, and for the top agent while the run waits on it.
+    #[command(
+        name = "let-through",
+        after_help = "Examples:\n  pondlet run let-through\n  pondlet run let-through run-7qk2m9xb --json\n\nTo go on with another instruction instead, send it (`pondlet send`): the\nheld message is dropped. To end the run: `pondlet run stop --reason \"<why>\"`."
+    )]
+    LetThrough {
         /// The run (default: the one going).
         run: Option<String>,
     },
@@ -984,6 +1000,9 @@ mod tests {
             (&["run", "status", "run-7qk2m9xb"], "status"),
             (&["run", "stop"], "stop"),
             (&["run", "log", "run-7qk2m9xb"], "log"),
+            (&["run", "stop", "--reason", "looping"], "stop"),
+            (&["run", "let-through"], "let-through"),
+            (&["run", "let-through", "run-7qk2m9xb"], "let-through"),
         ] {
             let Command::Run { command, .. } = parse(args).command else {
                 panic!()
@@ -992,6 +1011,7 @@ mod tests {
                 Some(RunCommand::Status { .. }) => "status",
                 Some(RunCommand::Stop { .. }) => "stop",
                 Some(RunCommand::Log { .. }) => "log",
+                Some(RunCommand::LetThrough { .. }) => "let-through",
                 None => "none",
             };
             assert_eq!(name, expected, "{args:?}");

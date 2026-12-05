@@ -32,7 +32,9 @@
 //! <state>`, `paste on|off`, `noise <ms>` (print a line every 100 ms),
 //! `hold` / `release` (confirm without going idle again), `report <text>`,
 //! `env` (writes `<agent>.env`: its `PONDLET_BIN`, then its `PATH`),
-//! `exit <code>`. The pondlet path may be a bare `pondlet`, looked up on
+//! `pondlet <tag> <arg>|<arg>|...` (runs pondlet as the agent with those
+//! arguments, `|`-separated so one may hold spaces; the result goes to
+//! `<agent>.<tag>`), `exit <code>`. The pondlet path may be a bare `pondlet`, looked up on
 //! the stub's own `PATH`.
 //!
 //! Every stub but `exit` appends its pid to `<cwd>/<agent>.pids` at start.
@@ -320,6 +322,11 @@ mod rec {
                             "release" => hold.store(false, Ordering::SeqCst),
                             "report" => {
                                 super::run_pondlet(&pondlet, &name, "report", &["report", rest])
+                            }
+                            "pondlet" => {
+                                let (tag, args) = rest.split_once(' ').unwrap_or((rest, ""));
+                                let args: Vec<&str> = args.split('|').collect();
+                                super::run_pondlet(&pondlet, &name, tag, &args);
                             }
                             "env" => super::write_atomic(
                                 std::path::Path::new(&format!("{name}.env")),

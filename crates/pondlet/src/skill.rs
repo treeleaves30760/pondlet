@@ -188,6 +188,11 @@ The discipline:
    still the way up; do not type into its terminal.
 6. When a human is needed: `@APP@ report --blocked "<the question>"`.
 7. Never put a secret in a report, a message or the board.
+8. If you are the top agent and a run's loop guard holds a message (the same
+   text from the same sender to the same agent twice), you are told, and the
+   run waits on you. Do one: `@APP@ run let-through` (typed once more),
+   `@APP@ send <agent> "<another instruction>"` (the held message is dropped),
+   or `@APP@ run stop --reason "<why>"`. Otherwise it goes to the person.
 
 Every command takes `--json` and `--help`. An error says what to run next.
 "##;

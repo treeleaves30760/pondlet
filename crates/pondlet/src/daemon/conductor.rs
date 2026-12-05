@@ -75,6 +75,13 @@ pub(super) enum Trigger {
     Stalled,
     /// *(polish)* The user wrote to the conductor (`send <conductor>`).
     Human { text: String },
+    /// *(wp23)* The loop guard held a message (`from` sent `to` the same
+    /// `text` twice): the run waits on the conductor to step in.
+    Loop {
+        from: String,
+        to: String,
+        text: String,
+    },
 }
 
 impl Trigger {
@@ -83,6 +90,7 @@ impl Trigger {
             Self::Report { .. } => "report",
             Self::Stalled => "stalled",
             Self::Human { .. } => "human",
+            Self::Loop { .. } => "loop",
         }
     }
 }
@@ -135,6 +143,12 @@ pub(super) fn accept_human(
         return Err(error);
     };
     let _ = runs::resume(run, "user");
+    let run_id = run.id.clone();
+    // *(wp23)* The person's message goes on with a run the loop guard held.
+    runs::unhold(ws, "user", false);
+    let Some(run) = ws.run.as_mut().filter(|run| run.id == run_id) else {
+        return Ok(run_id);
+    };
     runs::record(
         run,
         &RunRecord::Posted {
@@ -411,7 +425,7 @@ fn role_text(ws: &Ws, role: Option<&Role>) -> Option<String> {
     Some(cut(text.trim(), 4096).0.to_owned())
 }
 
-const INSTRUCTIONS: &str = r##"You are the conductor of the @APP@ team "@TEAM@": the top agent that keeps a workflow run moving. You do not do the work yourself; you decide what happens next. You are asked only when a report reaches you that no wire routes, when the person you work for writes to you (trigger kind "human": their answer or instruction, to act on), or when the run has stalled (every agent idle, nothing in flight). You remember nothing between calls: everything you know is below.
+const INSTRUCTIONS: &str = r##"You are the conductor of the @APP@ team "@TEAM@": the top agent that keeps a workflow run moving. You do not do the work yourself; you decide what happens next. You are asked only when a report reaches you that no wire routes, when the person you work for writes to you (trigger kind "human": their answer or instruction, to act on), when the loop guard held a message that was sent twice (trigger kind "loop": see its note), or when the run has stalled (every agent idle, nothing in flight). You remember nothing between calls: everything you know is below.
 
 Reply with exactly one JSON object and nothing else:
 {"actions":[ACTION, ...],"why":"<one sentence>"}
@@ -491,6 +505,25 @@ impl Daemon {
                     "text": kept,
                     "truncated": truncated,
                     "bytes": text.len(),
+                })
+            }
+            Trigger::Loop { from, to, text } => {
+                let (kept, truncated) = cut(text, MAX_TRIGGER);
+                fingerprint.push_str(&format!("loop:{from}:{to}:{text}"));
+                json!({
+                    "kind": "loop",
+                    "from": from,
+                    "to": to,
+                    "text": kept,
+                    "truncated": truncated,
+                    "bytes": text.len(),
+                    "note": format!(
+                        "the loop guard held this message: '{from}' sent '{to}' the same text \
+                         twice, so it was not typed again, and the run waits on you. Send \
+                         someone another instruction (the held message is dropped), finish the \
+                         run, or ask the human. To have the same words typed once more, send \
+                         them yourself. A wait hands the run to the human."
+                    ),
                 })
             }
             Trigger::Stalled => {
@@ -691,6 +724,12 @@ impl Daemon {
             let Some(trigger) = run.brain.pending.pop_front() else {
                 return;
             };
+            if run.waiting_on_you && matches!(trigger, Trigger::Loop { .. }) {
+                // *(wp23)* The person is being asked already: the loop
+                // goes to them too.
+                self.top_gave_up(ws, "the run already waits on you");
+                return;
+            }
             if run.waiting_on_you && matches!(trigger, Trigger::Human { .. }) {
                 // The person's own message answers the wait (it was asked
                 // again while their message waited for a decision).
@@ -726,7 +765,7 @@ impl Daemon {
         }
     }
 
-    fn publish_runs(&self, workspace: &str) {
+    pub(super) fn publish_runs(&self, workspace: &str) {
         self.bus.publish(pondlet_core::bus::Event::for_workspace(
             pondlet_core::bus::Topic::Runs,
             workspace.to_owned(),
@@ -751,6 +790,9 @@ impl Daemon {
             if brain_of(ws, conductor).is_none()
                 || run.waiting_on_you
                 || run.blocked
+                // *(wp23)* A held run is not stalled: it waits on whoever
+                // decides about the loop.
+                || run.hold.is_some()
                 || run.brain.in_flight.is_some()
                 || !run.brain.pending.is_empty()
                 || run.brain.stall_seen == Some(run.activity())
@@ -943,6 +985,9 @@ impl Daemon {
                             job.run,
                             stderr_note(&outcome)
                         ));
+                        // *(wp23)* A loop held for it goes to the person
+                        // with the rest.
+                        self.top_gave_up(ws, "the conductor's brain gave no usable reply twice");
                         Next::Done(Vec::new())
                     }
                 }
@@ -1060,6 +1105,8 @@ impl Daemon {
             agent: job.conductor.clone(),
         };
         let mut performed = 0;
+        let mut sent = 0;
+        let mut asked = None;
         let mut refused = Vec::new();
         for act in &decision.acts {
             let Some(run) = ws.run.as_ref() else {
@@ -1099,6 +1146,7 @@ impl Daemon {
                         continue;
                     }
                     performed += 1;
+                    sent += 1;
                     match channel {
                         Some(channel) => {
                             let listeners = super::topology::listeners(ws, channel, &job.conductor);
@@ -1165,6 +1213,7 @@ impl Daemon {
                 }
                 Act::AskHuman { question } => {
                     performed += 1;
+                    asked = Some(question.clone());
                     conducted(run, "the run waits on you".to_owned());
                     if let Some(run) = ws.run.as_mut() {
                         run.waiting_on_you = true;
@@ -1184,6 +1233,41 @@ impl Daemon {
                     conducted(run, "nothing done now (wait)".to_owned());
                 }
             }
+        }
+        // *(wp23)* The run held for it on a loop: another instruction goes
+        // on with it (the held message is dropped); anything else - a
+        // question, a wait, only refusals - hands it to the person.
+        let held_for_me = ws
+            .run
+            .as_ref()
+            .and_then(|run| run.hold.as_ref())
+            .is_some_and(|hold| hold.on == runs::On::Top(job.conductor.clone()));
+        if held_for_me && matches!(job.trigger, Trigger::Loop { .. }) {
+            if sent > 0 {
+                runs::unhold(ws, &job.conductor, false);
+                for (name, _) in ws.agents.iter() {
+                    kicks.push((job.workspace.clone(), name.clone()));
+                }
+            } else {
+                let why = match &asked {
+                    Some(question) => format!(
+                        "{} asked you: {}",
+                        job.conductor,
+                        pondlet_core::state::one_line(question, 300)
+                    ),
+                    None if performed == 0 => format!(
+                        "{} asked only for what the rules refuse ({})",
+                        job.conductor,
+                        refused.join("; ")
+                    ),
+                    None => format!("{} did not act on it (it waited)", job.conductor),
+                };
+                self.top_gave_up(ws, &why);
+            }
+            if let Some(run) = ws.run.as_mut() {
+                run.brain.stall_seen = Some(run.activity());
+            }
+            return kicks;
         }
         if let Some(run) = ws.run.as_mut() {
             if performed == 0 {

@@ -336,7 +336,8 @@ fn dispatch(ctx: &Ctx, command: Command) -> Result<Done, CliError> {
             task,
         } => match command {
             Some(RunCommand::Status { run }) => crate::topology::run_status(ctx, run),
-            Some(RunCommand::Stop { run }) => crate::topology::run_stop(ctx, run),
+            Some(RunCommand::Stop { run, reason }) => crate::topology::run_stop(ctx, run, reason),
+            Some(RunCommand::LetThrough { run }) => crate::topology::run_let_through(ctx, run),
             Some(RunCommand::Log { run }) => crate::topology::run_log(ctx, run),
             None => crate::topology::run_start(
                 ctx,

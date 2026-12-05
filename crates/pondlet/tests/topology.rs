@@ -1331,24 +1331,34 @@ continue",
     // continues.
     assert_eq!(going.rounds, 6, "{going:#?}");
 
-    // The same worker, the same words, to the same lead: a loop.
+    // The same worker, the same words, to the same lead: a loop. *(wp23)*
+    // It no longer ends the run: the message is held, and - the lead being
+    // the top agent and the loop's recipient - the run waits on the person.
     ctl(&env, "dev", "report done");
     let deadline = Instant::now() + SLOW;
-    let ended = loop {
+    let held = loop {
         let run = run_now(&env, &mut client);
-        if run.state != "running" {
+        if run.waiting_on_you || run.state != "running" {
             break run;
         }
-        assert!(Instant::now() < deadline, "the loop never ended: {run:#?}");
+        assert!(
+            Instant::now() < deadline,
+            "the loop was never held: {run:#?}"
+        );
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert_eq!(ended.id, id);
-    assert_eq!(ended.state, "out-of-rounds", "{ended:#?}");
-    let reason = ended.reason.clone().unwrap_or_default();
+    assert_eq!(held.id, id);
+    assert_eq!(held.state, "running", "{held:#?}");
+    let question = held.question.clone().unwrap_or_default();
     assert!(
-        reason.contains("loop guard") && reason.contains("'dev'") && reason.contains("'lead'"),
-        "{reason}"
+        question.contains("loop guard")
+            && question.contains("'dev'")
+            && question.contains("'lead'"),
+        "{question}"
     );
+    assert!(question.contains("part of the loop"), "{question}");
+    let loop_ = held.held.clone().expect("the held message");
+    assert_eq!((loop_.from.as_str(), loop_.to.as_str()), ("dev", "lead"));
     assert_eq!(count(&received(&env, "lead"), "[report from dev]"), 1);
 
     drop(client);

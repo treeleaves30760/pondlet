@@ -427,9 +427,8 @@ export function runs(ctx) {
     body.append(h('div', { class: 'summary' }, head));
     body.append(line(t('dim', 'task '), t('', escapeLine(run.task))));
     body.append(line(t('faint', `${run.enter} → ${run.finish}`)));
-    if (run.waiting_on_you) {
-      body.append(h('div', { class: 'callout' }, t('warn', `◆ waiting on you: ${questionOf(run)}`), h('div', { class: 'dim' }, 'your next message (m to an agent, c to a channel) resumes it')));
-    }
+    const on = run.waiting_on_you ? 'you' : run.waiting_on;
+    if (on) body.append(h('div', { class: 'callout' }, t('warn', `◆ waiting on ${on}: ${questionOf(run)}`), on == 'you' && h('div', { class: 'dim' }, 'your next message (m to an agent, c to a channel) resumes it')));
     if (run.waiting.length) body.append(line(t('dim', `mail waiting for ${run.waiting.join(', ')}`)));
     if (run.reason) body.append(line(t('dim', `ended: ${escapeLine(run.reason)}`)));
     const trail = extra.trail || [];

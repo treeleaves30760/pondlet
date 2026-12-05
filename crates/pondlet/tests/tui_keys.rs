@@ -346,6 +346,8 @@ fn a_blocked_run_can_be_stopped() {
                 finish: "#out".into(),
                 question: Some("the brain gave no valid reply twice".into()),
                 consulting: false,
+                waiting_on: None,
+                held: None,
             }),
             ..Extra::default()
         },
@@ -709,6 +711,8 @@ fn m_on_the_conductor_writes_to_its_brain_while_a_run_goes() {
                 finish: "#out".into(),
                 question: None,
                 consulting: false,
+                waiting_on: None,
+                held: None,
             }),
             ..Extra::default()
         },

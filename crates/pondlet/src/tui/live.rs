@@ -484,6 +484,7 @@ fn request_job(client: &mut Client, job: Job) -> Result<String, ClientError> {
             let run: RunView = client.call(&Request::RunStop {
                 dir: Some(dir),
                 run: Some(run),
+                reason: None,
             })?;
             format!("stopped {}; the agents stay, idle", run.id)
         }

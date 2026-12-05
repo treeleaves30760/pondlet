@@ -314,6 +314,12 @@ pub fn requests(dir: Option<&str>) -> Vec<Request> {
         Request::RunStop {
             dir: dir.clone(),
             run: Some("run-00000000".into()),
+            reason: None,
+        },
+        // *(wp23)* No mod may, whatever it declared.
+        Request::RunLetThrough {
+            dir: dir.clone(),
+            run: None,
         },
         Request::RunLog {
             dir: dir.clone(),
@@ -436,11 +442,12 @@ pub fn slot(request: &Request) -> usize {
         Request::Screen { .. } => 42,
         Request::LayoutsChanged => 43,
         Request::LayoutApply { .. } => 44,
+        Request::RunLetThrough { .. } => 45,
     }
 }
 
 /// How many slots [`slot`] has.
-pub const SLOTS: usize = 45;
+pub const SLOTS: usize = 46;
 
 /// A key per request: its op, and what it is about when two share an op.
 pub fn key(request: &Request) -> String {

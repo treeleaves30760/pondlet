@@ -191,6 +191,8 @@ fn data() -> Data {
         finish: "#approved".into(),
         question: None,
         consulting: false,
+        waiting_on: None,
+        held: None,
     };
     let trail = vec![
         (
@@ -735,6 +737,8 @@ fn conductor_data(state: &str, question: &str) -> Data {
         finish: "#green".into(),
         question: Some(question.into()),
         consulting: false,
+        waiting_on: None,
+        held: None,
     };
     let mut counts = BTreeMap::new();
     counts.insert(AgentState::Idle, 1);
@@ -875,6 +879,51 @@ fn a_conductor_led_run_blocked_on_its_brain() {
         ui.sel = Some(Sel::Agent(CWS.into(), "coder".into()));
         ui
     });
+}
+
+/// *(wp23)* A run the loop guard held, waiting on its top agent: the run's
+/// panel names who it waits on, and its trail says the loop was held; no
+/// "waits on you" anywhere (the person is not asked yet). Not a golden file:
+/// only these strings are new.
+#[test]
+fn a_run_held_on_its_top_agent_names_it() {
+    let mut data = conductor_data("running", "unused");
+    let question = "'coder' sent 'tester' the same text twice; the loop guard held it: \
+                    \"run the tests\". conductor, the top agent, decides";
+    let mut runs = vec![data.workspaces[0].run.as_mut()];
+    let extra = data.extra.get_mut(CWS).unwrap();
+    runs.push(extra.run.as_mut());
+    for run in runs.into_iter().flatten() {
+        run.waiting_on_you = false;
+        run.waiting_on = Some("conductor".into());
+        run.question = Some(question.into());
+    }
+    extra.trail.truncate(1);
+    extra
+        .trail
+        .push(pondlet::topology::trail_line(&RunRecord::Held {
+            at_ms: NOW - 1_000,
+            from: "coder".into(),
+            to: "tester".into(),
+            text: "run the tests".into(),
+            round: 3,
+            on: "conductor".into(),
+            why: "asked to step in".into(),
+        }));
+    let mut ui = ui("runs");
+    ui.sel = Some(Sel::Agent(CWS.into(), "coder".into()));
+    let frame = view::render(&data, &mut ui, 110, 30, &Glyphs::unicode(), true);
+    let text = frame.text(110, 30);
+    assert!(
+        text.contains("waiting on conductor: 'coder' sent"),
+        "{text}"
+    );
+    assert!(
+        text.contains("coder → tester looped; waits on conductor"),
+        "{text}"
+    );
+    assert!(!text.contains("waits on you"), "{text}");
+    assert!(!text.contains("waiting on you"), "{text}");
 }
 
 // --- *(polish)* --------------------------------------------------------

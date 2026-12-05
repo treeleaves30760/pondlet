@@ -144,7 +144,7 @@ impl Daemon {
             },
             Some(workspace),
         )?;
-        let mut resumed = false;
+        let resumed;
         let id = {
             let mut registry = lock(&self.registry);
             let ws = registry
@@ -177,13 +177,13 @@ impl Daemon {
                     finish_of: Vec::new(),
                 });
             }
-            if *caller == Caller::User
-                && let Some(run) = ws.run.as_mut()
-            {
-                resumed = runs::resume(run, "user");
-            }
-            queue(ws, mail(agent, &caller.name(), Via::Direct, text))
-                .map_err(|error| self.log_full(workspace, caller, error))?
+            let id = queue(ws, mail(agent, &caller.name(), Via::Direct, text))
+                .map_err(|error| self.log_full(workspace, caller, error))?;
+            // The user's message resumes a run that waits on them; it, or
+            // the top agent's while a held run waits on it, goes on with a
+            // run the loop guard held (wp23).
+            resumed = runs::resume_by(ws, caller);
+            id
         };
         self.log(&format!(
             "{workspace}/{agent}: message {id} from {} queued",
@@ -193,6 +193,7 @@ impl Daemon {
         if resumed {
             self.bus
                 .publish(Event::for_workspace(Topic::Runs, workspace.to_owned()));
+            self.kick_waiting(workspace);
         }
         self.kick(&(workspace.to_owned(), agent.to_owned()));
         Ok(SendData {
@@ -219,18 +220,13 @@ impl Daemon {
             },
             Some(workspace),
         )?;
-        let mut resumed = false;
+        let resumed;
         let posted = {
             let mut registry = lock(&self.registry);
             let ws = registry
                 .workspaces
                 .get_mut(workspace)
                 .ok_or_else(|| ErrorBody::new(code::NOT_FOUND, "the workspace is not up"))?;
-            if *caller == Caller::User
-                && let Some(run) = ws.run.as_mut()
-            {
-                resumed = runs::resume(run, "user");
-            }
             let finish_of: Vec<String> = ws
                 .team
                 .workflows
@@ -238,11 +234,11 @@ impl Daemon {
                 .filter(|workflow| workflow.finish == channel)
                 .map(|workflow| workflow.name.clone())
                 .collect();
-            (
-                self.post(ws, &caller.name(), channel, text)
-                    .map_err(|error| self.log_full(workspace, caller, error))?,
-                finish_of,
-            )
+            let posted = self
+                .post(ws, &caller.name(), channel, text)
+                .map_err(|error| self.log_full(workspace, caller, error))?;
+            resumed = runs::resume_by(ws, caller);
+            (posted, finish_of)
         };
         let (posted, finish_of) = posted;
         self.log(&format!(
@@ -259,6 +255,7 @@ impl Daemon {
         if resumed {
             self.bus
                 .publish(Event::for_workspace(Topic::Runs, workspace.to_owned()));
+            self.kick_waiting(workspace);
         }
         for recipient in &posted.recipients {
             self.kick(&(workspace.to_owned(), recipient.agent.clone()));
@@ -608,6 +605,22 @@ impl Daemon {
                     },
                 );
             }
+        }
+        // *(wp23)* The top agent a held run waits on reported instead of
+        // stepping in: the run goes to the person.
+        if ws
+            .run
+            .as_ref()
+            .and_then(|run| run.hold.as_ref())
+            .is_some_and(|hold| hold.on == runs::On::Top(agent.to_owned()))
+        {
+            self.top_gave_up(
+                ws,
+                &format!(
+                    "{agent}, the top agent, reported instead of stepping in: {}",
+                    one_line(text, 200)
+                ),
+            );
         }
         let consult = thinks && !brain_at_turn_end;
         if consult && let Some(run) = ws.run.as_mut() {

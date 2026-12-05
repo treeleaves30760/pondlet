@@ -2689,6 +2689,17 @@ fn runs(frame: &mut Frame<Act>, data: &Data, ui: &mut Ui, at: &Place, tabs: Vec<
                     DIM,
                 )]);
             }
+            // *(wp23)* The loop guard held a message; the top agent decides.
+            if let Some(top) = &run.waiting_on {
+                rows.push(vec![(
+                    format!(
+                        "waiting on {}: {}",
+                        escape_for_terminal(top),
+                        question_of(run)
+                    ),
+                    WARN,
+                )]);
+            }
             if !run.waiting.is_empty() {
                 rows.push(vec![(
                     format!("mail waiting for {}", run.waiting.join(", ")),

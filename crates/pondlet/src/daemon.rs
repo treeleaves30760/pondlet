@@ -1204,6 +1204,20 @@ impl Daemon {
                                 rt.exit = exit.clone();
                             }
                             let on_its_own = !exit.as_ref().is_some_and(|exit| exit.killed);
+                            // *(wp23)* The top agent a held run waits on
+                            // was stopped: the person decides instead.
+                            if !on_its_own
+                                && ws
+                                    .run
+                                    .as_ref()
+                                    .and_then(|run| run.hold.as_ref())
+                                    .is_some_and(|hold| hold.on == runs::On::Top(agent.clone()))
+                            {
+                                self.top_gave_up(
+                                    ws,
+                                    &format!("the top agent '{agent}' was stopped"),
+                                );
+                            }
                             if on_its_own && ws.run.is_some() {
                                 let how = match &exit {
                                     Some(ExitStatus {
@@ -2194,9 +2208,18 @@ impl Daemon {
                     run.as_deref(),
                 )?))
             }
-            Request::RunStop { dir, run } => {
+            Request::RunStop { dir, run, reason } => {
                 let workspace = self.resolve(caller, dir.as_deref())?;
                 to_value(serde_json::to_value(self.run_stop(
+                    caller,
+                    &workspace,
+                    run.as_deref(),
+                    reason.as_deref(),
+                )?))
+            }
+            Request::RunLetThrough { dir, run } => {
+                let workspace = self.resolve(caller, dir.as_deref())?;
+                to_value(serde_json::to_value(self.run_let_through(
                     caller,
                     &workspace,
                     run.as_deref(),

@@ -231,6 +231,11 @@ pub(super) fn action_of(request: &Request) -> Option<Action> {
         Request::RunStop { .. } => Some(Action::Workflow {
             what: "stopping a run".to_owned(),
         }),
+        // *(wp23)* Needs `runs`; the handler then refuses every mod: only
+        // the person and the top agent may.
+        Request::RunLetThrough { .. } => Some(Action::Workflow {
+            what: "letting a looped message through".to_owned(),
+        }),
         Request::AgentAdd { .. } => Some(Action::Add {
             // The handler decides again against the real parent; here only
             // the permission matters, and it is checked first.
@@ -340,6 +345,7 @@ fn aim_of(request: &Request) -> Aim<'_> {
         | Request::RunStart { dir, .. }
         | Request::RunStatus { dir, .. }
         | Request::RunStop { dir, .. }
+        | Request::RunLetThrough { dir, .. }
         | Request::RunLog { dir, .. }
         | Request::Preview { dir, .. }
         | Request::ModList { dir }

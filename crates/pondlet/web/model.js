@@ -107,7 +107,7 @@ export function agentOf(data, ui) {
   return agent ? { ws, agent } : null;
 }
 
-/** The folder a workspace action is about: the selected workspace's, else here when it has a team file. */
+/** The folder a workspace action is about: the selected workspace's, else here with a team file. */
 export function wsDir(data, ui) {
   const ws = wsOf(data, ui);
   if (ws) return ws.dir;

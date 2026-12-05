@@ -166,8 +166,10 @@ export function trailLine(record) {
       return [at, 'conductor', `${cut(one(record.action), 160)} → ${one(record.outcome)}`];
     case 'asked':
       return [at, record.blocked ? 'blocked' : 'asks you', one(record.question)];
+    case 'held':
+      return [at, 'held', `${record.from} → ${record.to} looped; waits on ${record.on}: ${one(record.why)}`];
     case 'resumed':
-      return [at, 'resumed', `${record.by} answered; the run goes on`];
+      return [at, 'resumed', `${record.by} ${record.how ?? 'answered'}; the run goes on`];
     case 'ended':
       return [at, 'ended', `${record.outcome}${record.reason ? `: ${one(record.reason)}` : ''}`];
     default:

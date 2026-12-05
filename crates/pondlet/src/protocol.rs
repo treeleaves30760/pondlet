@@ -406,6 +406,18 @@ pub enum Request {
         dir: Option<String>,
         #[serde(default)]
         run: Option<String>,
+        /// *(wp23)* Why, said in the run's end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    /// *(wp23)* The run the loop guard held goes on, and the message it
+    /// held is typed once more. The person, and the workspace's top agent
+    /// while the run waits on it; nobody else.
+    RunLetThrough {
+        #[serde(default)]
+        dir: Option<String>,
+        #[serde(default)]
+        run: Option<String>,
     },
     /// A run's log, record by record.
     RunLog {
@@ -607,6 +619,7 @@ impl Request {
             Self::RunStart { .. } => "run-start",
             Self::RunStatus { .. } => "run-status",
             Self::RunStop { .. } => "run-stop",
+            Self::RunLetThrough { .. } => "run-let-through",
             Self::RunLog { .. } => "run-log",
             Self::Preview { .. } => "preview",
             Self::Hook { .. } => "hook",
@@ -1085,6 +1098,27 @@ pub struct RunView {
     /// *(step 5)* The conductor's brain is being asked now.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub consulting: bool,
+    /// *(wp23)* The top agent the run waits on: the loop guard held a
+    /// delivery (`held`) and it decides. When the run waits on you instead,
+    /// `waiting_on_you` says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_on: Option<String>,
+    /// *(wp23)* The delivery the loop guard held, while the run waits on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<HeldView>,
+}
+
+/// *(wp23)* A delivery the loop guard held: `from` sent `to` the same `text`
+/// twice. `round`: the rounds used then; `why`: why the run waits on you
+/// (absent while it waits on the top agent).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldView {
+    pub from: String,
+    pub to: String,
+    pub text: String,
+    pub round: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

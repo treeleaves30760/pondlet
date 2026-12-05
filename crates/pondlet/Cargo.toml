@@ -119,3 +119,9 @@ harness = false
 
 [lints]
 workspace = true
+
+# *(wp23)* The loop guard hands the run to the top agent: re-runs itself as
+# the stub agent and the stub brain.
+[[test]]
+name = "loop_guard"
+harness = false

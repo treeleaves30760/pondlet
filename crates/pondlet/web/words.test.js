@@ -36,6 +36,14 @@ test('run-log records in the words of `pondlet run log`', () => {
   assert.equal(trailLine({ kind: 'brain-replied', at_ms: 5, call: 1, reply: 'ok', ok: true, took_ms: 1500 })[2], 'answered call 1 in 1.5 s: ok');
 });
 
+test('(wp23) a held run says who it waits on, and how it went on', () => {
+  const held = { kind: 'held', at_ms: 6, from: 'dev', to: 'reviewer', text: 'review A', round: 3, on: 'lead', why: 'asked to step in' };
+  assert.deepEqual(trailLine(held), [6, 'held', 'dev → reviewer looped; waits on lead: asked to step in']);
+  assert.equal(trailLine({ ...held, on: 'user', why: 'the same loop came back\nagain' })[2], 'dev → reviewer looped; waits on user: the same loop came back again');
+  assert.deepEqual(trailLine({ kind: 'resumed', at_ms: 7, by: 'lead', how: 'let it through once' }), [7, 'resumed', 'lead let it through once; the run goes on']);
+  assert.equal(trailLine({ kind: 'resumed', at_ms: 8, by: 'user' })[2], 'user answered; the run goes on');
+});
+
 test('log lines lose the stamp and the pid', () => {
   const [ms, text] = logLine('2026-12-04T10:00:00.123Z [4242] page: a browser signed in');
   assert.equal(ms, Date.UTC(2026, 11, 4, 10, 0, 0, 123));

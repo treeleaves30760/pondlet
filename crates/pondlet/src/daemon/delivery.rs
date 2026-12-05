@@ -17,7 +17,7 @@ use pondlet_core::delivery::{
     read_pointer,
 };
 use pondlet_core::mail::{Mail, MailStatus};
-use pondlet_core::run::{Part, Reservation};
+use pondlet_core::run::{Part, Refused, Reservation};
 use pondlet_core::{AgentState, Deliver, RunOutcome, RunRecord, Source, StateView, now_ms};
 
 use super::{AgentRt, Daemon, Key, Ordering, lock, spawn, state_key};
@@ -147,15 +147,24 @@ impl Daemon {
             let Some(ws) = registry.workspaces.get_mut(&key.0) else {
                 return;
             };
+            // *(wp23)* A run the loop guard held types nothing of its own
+            // but into the top agent it waits on.
+            let held = runs::held_for(ws, &key.1);
+            let is_held = |mail: &Mail| held.is_some() && mail.run == held;
             let waiting = ws
                 .mail
                 .inbox(&key.1)
-                .any(|mail| mail.status == MailStatus::Undelivered);
+                .any(|mail| mail.status == MailStatus::Undelivered && !is_held(mail));
             let input = match ws.agents.get(&key.1) {
                 Some(rt) if waiting && !rt.delivering => self.gate_input(key, rt),
                 Some(_) => {
+                    let note = ws
+                        .mail
+                        .inbox(&key.1)
+                        .any(|mail| mail.status == MailStatus::Undelivered && is_held(mail))
+                        .then(|| "the run is held (the loop guard); it waits".to_owned());
                     if !waiting && let Some(rt) = ws.agents.get_mut(&key.1) {
-                        rt.gate = None;
+                        rt.gate = note;
                     }
                     return;
                 }
@@ -274,8 +283,19 @@ impl Daemon {
 
     /// Steps 1 to 5 for whatever is waiting now.
     fn deliver_once(self: &Arc<Self>, key: &Key) {
-        let Some(prepared) = self.prepare(key) else {
-            return;
+        let prepared = match self.prepare(key) {
+            Ok(prepared) => prepared,
+            Err(None) => return,
+            // *(wp23)* The loop guard held the run: tell whom it waits on.
+            Err(Some(followup)) => {
+                self.publish_runs(&key.0);
+                match followup {
+                    runs::Followup::Nothing => {}
+                    runs::Followup::Kick(top) => self.kick(&top),
+                    runs::Followup::Consult => self.consult_next(&key.0),
+                }
+                return;
+            }
         };
         let ids: Vec<u64> = prepared.parts.iter().map(|mail| mail.id).collect();
         let cell = self.states.cell(&state_key(&key.0, &key.1));
@@ -424,16 +444,17 @@ impl Daemon {
     }
 
     /// Step 1 again under the lock, then step 2, the run's limits, and the
-    /// messages marked `typing`.
-    fn prepare(&self, key: &Key) -> Option<Prepared> {
+    /// messages marked `typing`. `Err(Some(_))`: the loop guard held the
+    /// run, and what to do about it once the lock is let go.
+    fn prepare(&self, key: &Key) -> Result<Prepared, Option<runs::Followup>> {
         let mut registry = lock(&self.registry);
-        let ws = registry.workspaces.get_mut(&key.0)?;
-        let rt = ws.agents.get(&key.1)?;
+        let ws = registry.workspaces.get_mut(&key.0).ok_or(None)?;
+        let rt = ws.agents.get(&key.1).ok_or(None)?;
         let input = self.gate_input(key, rt);
         if gate(&input) != Gate::Open {
-            return None;
+            return Err(None);
         }
-        let run = rt.run.as_ref()?;
+        let run = rt.run.as_ref().ok_or(None)?;
         let terminal = run.terminal.clone();
         let modes = Arc::clone(&run.modes);
         let confirmable = input.turn.is_some() || rt.spec.deliver == Deliver::Confirmed;
@@ -447,9 +468,13 @@ impl Daemon {
         // the round is held here and counted once the text is typed
         // (`end_round`). The guard's key is (sender, recipient, text); what
         // the user sent is never a loop.
+        let held = runs::held_for(ws, &key.1);
         let run_id = ws.run.as_ref().map(|run| run.id.clone());
         let mut round = None;
-        if let Some(run_id) = run_id.as_ref().filter(|_| briefing.is_none()) {
+        if let Some(run_id) = run_id
+            .as_ref()
+            .filter(|_| briefing.is_none() && held.is_none())
+        {
             let waiting = ws.mail.waiting(&key.1);
             let ours: Vec<&Mail> = waiting
                 .iter()
@@ -477,17 +502,28 @@ impl Daemon {
                             senders: ours.iter().map(|mail| mail.from.clone()).collect(),
                         });
                     }
-                    Some(Err(reason)) => {
+                    Some(Err(Refused::Rounds(reason))) => {
                         self.end_run(ws, RunOutcome::OutOfRounds, reason);
+                    }
+                    // *(wp23)* A loop: nothing is typed, the run is held and
+                    // waits on its top agent (or the person).
+                    Some(Err(Refused::Loop(trip))) => {
+                        let mail = ours.get(trip.part).map_or(0, |mail| mail.id);
+                        return Err(Some(self.hold_loop(ws, *trip, mail)));
                     }
                     None => {}
                 }
             }
         }
         let is_briefing = briefing.is_some();
-        let parts = match briefing {
+        let parts: Vec<Mail> = match briefing {
             Some(briefing) => vec![briefing],
-            None => ws.mail.waiting(&key.1),
+            None => ws
+                .mail
+                .waiting(&key.1)
+                .into_iter()
+                .filter(|mail| held.is_none() || mail.run != held)
+                .collect(),
         };
         if parts.is_empty() {
             if let Some(claim) = round
@@ -495,14 +531,14 @@ impl Daemon {
             {
                 run.limits.release(claim.reservation);
             }
-            return None;
+            return Err(None);
         }
         let now = now_ms();
         for mail in &parts {
             let _ = ws.mail.set_status(mail.id, MailStatus::Typing, now, None);
         }
         let text = coalesce(&parts);
-        Some(Prepared {
+        Ok(Prepared {
             terminal,
             modes,
             parts,
