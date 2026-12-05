@@ -188,7 +188,9 @@ pub(super) fn notice_text(run: &str, trip: &LoopTrip, rounds: u32, max: Option<u
     )
 }
 
-/// What a held run waits on its top agent for, or the person for.
+/// What a held run waits on its top agent for, or the person for: whole
+/// sentences, each ending with a full stop, since `run status` puts a line
+/// after it.
 pub(crate) fn held_question(from: &str, to: &str, text: &str, on: &str, why: &str) -> String {
     let what = format!(
         "'{from}' sent '{to}' the same text twice; the loop guard held it: \"{}\"",
@@ -198,11 +200,11 @@ pub(crate) fn held_question(from: &str, to: &str, text: &str, on: &str, why: &st
         format!(
             "{what}. It came to you: {why}. Let it through once (`{APP} run let-through`), send \
              another instruction (your next `{APP} send`; the repeat is dropped), or `{APP} run \
-             stop`",
+             stop`.",
             APP = pondlet_core::APP
         )
     } else {
-        format!("{what}. {on}, the top agent, decides")
+        format!("{what}. The top agent, {on}, decides.")
     }
 }
 

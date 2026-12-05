@@ -366,6 +366,12 @@ fn a_loop_goes_to_the_conductor_which_redirects() {
     teardown(&env, daemon, &pids);
 }
 
+/// `text` with every run of white space as one space: what a field says,
+/// whatever the width wrapped.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// An agent CLI is the top agent: told through its prompt, with the
 /// commands; a worker may not answer for it; it lets the message through
 /// once and the run goes on; the same loop again goes to the person, who
@@ -399,6 +405,15 @@ fn an_agent_top_agent_lets_it_through_once_then_the_person() {
     assert_eq!(held["rounds"], 3, "{held:#}");
     let shown = env.run(&["run", "status"]).stdout;
     assert!(shown.contains("waits on lead"), "{shown}");
+    // *(step 17)* The held line and the one after it read as sentences.
+    assert!(
+        words(&shown).contains(
+            "\"please review A\". The top agent, lead, decides. It goes to you if the top \
+             agent does not step in. You may step in too: `pondlet run let-through`, a \
+             `pondlet send`, or `pondlet run stop`."
+        ),
+        "{shown}"
+    );
     let listed = env.run(&["ls"]).stdout;
     assert!(listed.contains("waits on lead"), "{listed}");
     // Nothing moves meanwhile: the reviewer did not get the copy.
@@ -456,6 +471,14 @@ fn an_agent_top_agent_lets_it_through_once_then_the_person() {
     assert_eq!(resumed[0]["how"], "let it through once");
     let listed = env.run(&["ls"]).stdout;
     assert!(listed.contains("waits on you"), "{listed}");
+    let shown = env.run(&["run", "status"]).stdout;
+    assert!(
+        words(&shown).contains(
+            "or `pondlet run stop`. Your next `pondlet send` (to an agent or a channel) \
+             resumes it."
+        ),
+        "{shown}"
+    );
 
     // The person stops it, with a reason.
     let stopped = env.json(&["run", "stop", "--reason", "enough looping"]);

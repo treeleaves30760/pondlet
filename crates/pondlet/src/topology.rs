@@ -277,7 +277,7 @@ fn run_text(ctx: &Ctx, run: &RunView) -> String {
     if run.waiting_on_you {
         let question = match &run.question {
             Some(question) => format!("waiting on you: {}", escape_for_terminal(question)),
-            None => "waiting on you: a report went to you and no wire routes it".to_owned(),
+            None => "waiting on you: a report went to you and no wire routes it.".to_owned(),
         };
         lines.push(crate::output::field(
             ctx.style,
@@ -288,7 +288,7 @@ fn run_text(ctx: &Ctx, run: &RunView) -> String {
         ));
         lines.push(field(
             "",
-            "your next `pondlet send` (to an agent or a channel) resumes it".to_owned(),
+            "Your next `pondlet send` (to an agent or a channel) resumes it.".to_owned(),
         ));
     }
     // *(wp23)* The loop guard held a message and the top agent decides.
@@ -306,8 +306,8 @@ fn run_text(ctx: &Ctx, run: &RunView) -> String {
         ));
         lines.push(field(
             "",
-            "it goes to you if the top agent does not step in; you may too (`pondlet run \
-             let-through`, a `pondlet send`, or `pondlet run stop`)"
+            "It goes to you if the top agent does not step in. You may step in too: `pondlet \
+             run let-through`, a `pondlet send`, or `pondlet run stop`."
                 .to_owned(),
         ));
     }

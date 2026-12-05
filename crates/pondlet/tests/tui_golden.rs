@@ -889,7 +889,7 @@ fn a_conductor_led_run_blocked_on_its_brain() {
 fn a_run_held_on_its_top_agent_names_it() {
     let mut data = conductor_data("running", "unused");
     let question = "'coder' sent 'tester' the same text twice; the loop guard held it: \
-                    \"run the tests\". conductor, the top agent, decides";
+                    \"run the tests\". The top agent, conductor, decides.";
     let mut runs = vec![data.workspaces[0].run.as_mut()];
     let extra = data.extra.get_mut(CWS).unwrap();
     runs.push(extra.run.as_mut());
