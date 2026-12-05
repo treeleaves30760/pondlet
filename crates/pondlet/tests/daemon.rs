@@ -745,6 +745,7 @@ fn hooks_are_ordered_by_when_they_started() {
         message: (state == AgentState::Blocked).then(|| "allow Bash?".to_owned()),
         final_message: None,
         ends_turn,
+        turn: None,
         started_ms: Some(started_ms),
     };
     let now = pondlet_core::now_ms();

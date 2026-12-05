@@ -127,6 +127,12 @@ pub fn signal(event: &str, payload: &Value) -> Option<Signal> {
             .map(str::to_owned)
             .filter(|text| !text.trim().is_empty()),
         ends_turn: true,
+        // A string in Codex's source; a number is taken as well.
+        turn: match payload.get("turn-id") {
+            Some(Value::String(id)) if !id.is_empty() => Some(id.chars().take(128).collect()),
+            Some(Value::Number(id)) => Some(id.to_string()),
+            _ => None,
+        },
         ..Signal::new(AgentState::Done)
     })
 }
@@ -291,5 +297,21 @@ notify = [\"notify-send\"]
             None
         );
         assert_eq!(super::signal("notify", &json!({"type":"other"})), None);
+    }
+
+    #[test]
+    fn the_turn_id_is_passed_on() {
+        let turn = |id: Value| {
+            signal(
+                "notify",
+                &json!({"type": "agent-turn-complete", "turn-id": id}),
+            )
+            .unwrap()
+            .turn
+        };
+        assert_eq!(turn(json!("t-7")).as_deref(), Some("t-7"));
+        assert_eq!(turn(json!(7)).as_deref(), Some("7"));
+        assert_eq!(turn(json!("")), None);
+        assert_eq!(turn(Value::Null), None);
     }
 }

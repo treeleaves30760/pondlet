@@ -74,6 +74,10 @@ fn main() {
             "a_hooks_turn_end_settles_a_submitted_message",
             a_hooks_turn_end_settles_a_submitted_message,
         ),
+        (
+            "a_codex_turn_end_heard_twice_counts_once",
+            a_codex_turn_end_heard_twice_counts_once,
+        ),
     ]);
 }
 
@@ -287,19 +291,33 @@ mod hookstub {
         })
     }
 
+    /// Codex's turns so far: each `stop` is a new turn, with a new
+    /// `turn-id`; `notify-again` repeats the last one's payload.
+    static CODEX_TURNS: std::sync::Mutex<(u64, String)> = std::sync::Mutex::new((0, String::new()));
+
     /// Runs the hooks configured for `moment`, as the tool would, and logs
     /// each: event, exit code, milliseconds, stdout.
     fn fire(config: &Config, name: &str, moment: &str, text: &str) {
         if config.tool == "codex" {
             // Only a turn's end; the payload is the last argument, stdin
             // and stdout closed.
-            if moment != "stop" {
-                return;
-            }
+            let (turn, text) = {
+                let mut turns = CODEX_TURNS.lock().unwrap();
+                match moment {
+                    "stop" => {
+                        turns.0 += 1;
+                        text.clone_into(&mut turns.1);
+                    }
+                    "notify-again" if turns.0 > 0 => {}
+                    _ => return,
+                }
+                (turns.0, turns.1.clone())
+            };
             let Some(argv) = &config.notify else { return };
             let payload = json!({
-                "type": "agent-turn-complete", "thread-id": "t", "turn-id": "1", "cwd": ".",
-                "client": "codex-tui", "input-messages": ["p"], "last-assistant-message": text,
+                "type": "agent-turn-complete", "thread-id": "t", "turn-id": turn.to_string(),
+                "cwd": ".", "client": "codex-tui", "input-messages": ["p"],
+                "last-assistant-message": text,
             });
             let started = Instant::now();
             let status = Command::new(&argv[0])
@@ -394,7 +412,7 @@ mod hookstub {
                     for line in &lines[done..complete] {
                         let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
                         match command {
-                            "prompt" | "stop" | "permission" => {
+                            "prompt" | "stop" | "permission" | "notify-again" => {
                                 fire(&config, &name, command, rest);
                             }
                             "report" => {
@@ -1249,6 +1267,7 @@ fn an_agent_sets_only_its_own_state() {
         message: None,
         final_message: None,
         ends_turn: false,
+        turn: None,
         started_ms: None,
     };
     let data: pondlet::protocol::HookData = a.call(&request).unwrap();
@@ -1378,6 +1397,7 @@ fn a_hook_event_costs_one_request_and_no_process() {
                 message: None,
                 final_message: None,
                 ends_turn: false,
+                turn: None,
                 started_ms: None,
             })
             .unwrap();
@@ -1639,4 +1659,65 @@ fn a_hooks_turn_end_settles_a_submitted_message() {
     );
     assert_eq!(cx.state, AgentState::Done);
     env.stop_daemon();
+}
+
+/// *(step 17)* Codex 0.171.0 ran `notify` twice within 1.6 s after one turn
+/// (the briefing). A turn end heard again - the same `turn-id` - is heard
+/// and not applied: no wire fires twice, and the briefing's reply is not
+/// carried by the repeat. A new turn (a new id) still counts.
+fn a_codex_turn_end_heard_twice_counts_once() {
+    let env = Env::new();
+    env.write_team(&format!(
+        "[workspace]
+name = \"t\"
+{}{}         [[wire]]
+from = \"cx\"
+to = \"sink\"
+",
+        entry(
+            "cx",
+            "codex",
+            "deliver = \"unconfirmed\"
+role_text = \"You write the parser.\""
+        ),
+        entry_with("sink", "claude", &["--auto-stop"], ""),
+    ));
+    up(&env, &[]);
+    let mut client = user(&env);
+    await_agent(&env, &mut client, "sink", "idle", |agent| {
+        agent.state == AgentState::Idle
+    });
+
+    // The briefing is typed; its turn ends, twice.
+    await_got(&env, "cx", "You write the parser.");
+    ctl(&env, "cx", "stop Briefing read.");
+    await_hooks(&env, "cx", "notify", 1);
+    ctl(&env, "cx", "notify-again");
+    await_hooks(&env, "cx", "notify", 2);
+    let sink = view(&env, &mut client, "sink");
+    assert!(
+        wires_to(&sink).is_empty(),
+        "the repeated briefing turn end fired a wire: {sink:#?}"
+    );
+
+    // A real turn, its end heard twice: carried once.
+    ctl(&env, "cx", "stop Parser done.");
+    await_hooks(&env, "cx", "notify", 3);
+    ctl(&env, "cx", "notify-again");
+    await_hooks(&env, "cx", "notify", 4);
+    let sink = view(&env, &mut client, "sink");
+    assert_eq!(wires_to(&sink), ["Parser done."], "{sink:#?}");
+    await_got(&env, "sink", "Parser done.");
+
+    // The next turn has a new id: carried.
+    ctl(&env, "cx", "stop Lexer done.");
+    await_hooks(&env, "cx", "notify", 5);
+    let sink = view(&env, &mut client, "sink");
+    assert_eq!(
+        wires_to(&sink),
+        ["Parser done.", "Lexer done."],
+        "{sink:#?}"
+    );
+    let log = std::fs::read_to_string(env.config.join("serve.log")).unwrap_or_default();
+    assert_eq!(log.matches("repeats the end of turn").count(), 2, "{log}");
 }

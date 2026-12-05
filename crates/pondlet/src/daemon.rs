@@ -364,6 +364,9 @@ struct AgentRt {
     /// When the process of the latest hook applied in this run started
     /// (as the hook said, bounded): an earlier one arriving later is stale.
     last_hook_ms: u64,
+    /// *(step 17)* The tool's id of the last turn whose end was applied in
+    /// this run: the same end heard again is not applied again.
+    last_turn_end: Option<String>,
 }
 
 impl AgentRt {
@@ -386,6 +389,7 @@ impl AgentRt {
             brain_waits: false,
             briefing_turn: None,
             last_hook_ms: 0,
+            last_turn_end: None,
         }
     }
 }
@@ -2075,6 +2079,7 @@ impl Daemon {
                 message,
                 final_message,
                 ends_turn,
+                turn,
                 started_ms,
             } => to_value(serde_json::to_value(self.hook(
                 caller,
@@ -2085,6 +2090,7 @@ impl Daemon {
                     message,
                     final_message,
                     ends_turn,
+                    turn,
                     started_ms,
                 },
             )?)),
@@ -2634,6 +2640,7 @@ impl Daemon {
                 .and_then(|ws| ws.agents.get_mut(agent))
             {
                 rt.last_hook_ms = 0;
+                rt.last_turn_end = None;
                 rt.note = None;
                 rt.delivering = false;
                 rt.gate = None;

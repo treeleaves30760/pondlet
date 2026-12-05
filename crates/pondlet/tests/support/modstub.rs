@@ -336,6 +336,7 @@ pub fn requests(dir: Option<&str>) -> Vec<Request> {
             message: None,
             final_message: None,
             ends_turn: true,
+            turn: None,
             started_ms: None,
         },
         Request::ModList { dir: dir.clone() },

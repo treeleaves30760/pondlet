@@ -43,6 +43,9 @@ pub struct Signal {
     pub final_message: Option<String>,
     /// The event ends a turn.
     pub ends_turn: bool,
+    /// *(step 17)* The tool's own id of the turn that ended, when it gives
+    /// one (Codex's `turn-id`): the daemon applies a turn end once per id.
+    pub turn: Option<String>,
 }
 
 impl Signal {
@@ -52,6 +55,7 @@ impl Signal {
             message: None,
             final_message: None,
             ends_turn: false,
+            turn: None,
         }
     }
 }

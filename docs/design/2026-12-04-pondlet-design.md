@@ -211,7 +211,7 @@ documentation says the tool does.
 | Tool (`hooks =`) | Events → state | Per-run door | Final message at turn end | Through alc | Source | Confirmed? |
 |---|---|---|---|---|---|---|
 | `claude` | `SessionStart` (not after `compact`) → idle; `UserPromptSubmit` → working; `Stop` → done; `StopFailure` → done (says the error); `Notification` `permission_prompt` / `elicitation_dialog` → blocked with its `message` | `--settings <file>`, applied above user/project/local; hook lists merge across levels. `--bare` runs no hooks: not installed | yes: `last_assistant_message` | yes: alc folds a `--settings` among the agent's arguments into its own settings document (`merge_user_settings`; alc writes no `hooks`), checked with `alc --dry-run` | code.claude.com/docs/en/hooks, /settings; `claude --help` 2.1.336 | docs and help; whether managed `allowManagedHooksOnly` also blocks `--settings` hooks, unconfirmed |
-| `codex` | `notify` `agent-turn-complete` → done | `-c notify=[argv…]` (TOML), interactive and `exec`; the JSON is appended as the last argument | yes: `last-assistant-message` (null on Windows when the command line would pass ~8 K/32 K) | yes: alc passes the agent's arguments unchanged and sets no `notify`; checked with `alc --dry-run` | learn.chatgpt.com/docs/config-file/config-advanced, /docs/hooks; `codex-rs/hooks/src/legacy_notify.rs`; `codex --help` 0.171.0 | docs, source and help. Codex's own hooks (`UserPromptSubmit`, `Stop`, …) can be passed with `-c` but run only once the user trusted them or with `--dangerously-bypass-hook-trust`, which would also run the user's other untrusted hooks: **not used**. So Codex says when a turn ends, never when one starts: a delivery to it is confirmed when the turn it started ends within the confirmation window (6.2), else it stays `unconfirmed`, and its first one waits for its first turn end unless `deliver = "unconfirmed"` |
+| `codex` | `notify` `agent-turn-complete` → done; *(step 17)* a turn end with the `turn-id` of the last one applied is heard and not applied | `-c notify=[argv…]` (TOML), interactive and `exec`; the JSON is appended as the last argument | yes: `last-assistant-message` (null on Windows when the command line would pass ~8 K/32 K) | yes: alc passes the agent's arguments unchanged and sets no `notify`; checked with `alc --dry-run` | learn.chatgpt.com/docs/config-file/config-advanced, /docs/hooks; `codex-rs/hooks/src/legacy_notify.rs`; `codex --help` 0.171.0 | docs, source and help. Codex's own hooks (`UserPromptSubmit`, `Stop`, …) can be passed with `-c` but run only once the user trusted them or with `--dangerously-bypass-hook-trust`, which would also run the user's other untrusted hooks: **not used**. So Codex says when a turn ends, never when one starts: a delivery to it is confirmed when the turn it started ends within the confirmation window (6.2), else it stays `unconfirmed`, and its first one waits for its first turn end unless `deliver = "unconfirmed"` |
 | `gemini` | `SessionStart` → idle; `BeforeAgent` → working; `AfterAgent` → done; `Notification` (`ToolPermission`) → blocked | `GEMINI_CLI_SYSTEM_SETTINGS_PATH` names pondlet's file (a copy of the real system file plus the hooks; hook lists concatenate); `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` pinned to the real defaults | yes: `prompt_response` | alc does not launch it | geminicli.com/docs/hooks/reference, /docs/reference/configuration; gemini-cli `settingsSchema.ts` | events, payloads, door: docs and source. **Unconfirmed**: that empty stdout is neutral (so `{}` is printed); the system files' locations; hooks run only in a trusted folder; with environment redaction on, `PONDLET_TOKEN` (it contains `TOKEN`) is removed and the hooks are never heard from |
 | `qwen` | as `claude` | `QWEN_CODE_SYSTEM_SETTINGS_PATH`, as Gemini CLI's; system hooks load whatever the folder's trust. `--safe-mode`, `--bare` run no hooks: not installed | yes: `last_assistant_message` | yes: alc passes its environment on and sets no Qwen settings path (read in its source) | QwenLM/qwen-code `docs/users/features/hooks.md`, `docs/users/configuration/settings.md` | docs. **Unconfirmed**: the system files' default locations (Gemini CLI's, renamed) |
 | `droid` | `SessionStart` → idle; `UserPromptSubmit` → working; `Stop` → done; `Notification` → blocked | `--settings <file>`, "merged on top of the normal settings hierarchy, for this process only"; groups concatenate | no (`transcript_path` only): its wires carry its report | alc does not launch it | docs.factory.com/reference/hooks-reference, /cli-reference | docs. **Unconfirmed**: `--settings` before a subcommand (`droid --settings f exec …`) |
@@ -800,6 +800,23 @@ name in it (`run = ["codex"]` is `codex`). Unix is unchanged (`execvp`'s search)
 (spaces, `&`, `%`, `%PATH%`, `!`, `|<>^`, quotes, a trailing `\`, an empty argument),
 `pathext_order_is_respected`, `a_name_with_a_path_is_taken_as_given`; and the search alone in
 `crates/pondlet-term/src/program.rs`.
+
+*(step 17)* **A turn end heard twice.** With Codex 0.171.0 the daemon's log showed `hook codex
+notify -> done` twice within 1.6 s after one turn, the briefing. Codex never says a turn began, so
+every `notify` takes the "ends a turn no hook said began" path and ends the turn again. A second
+end, with no turn in between, is not harmless: (1) after a briefing, the first end clears the
+briefing mark and carries nothing, and the second then fires the agent's wires with the briefing's
+reply (a test showed it doing so before the fix); (2) after any turn, its wires fire a second time
+with the same text, which in a run is the very repetition the loop guard holds; (3) a message
+typed into the agent between the two (the first `done` opens the delivery gate) is settled as
+delivered by a turn end that came before it (read in the code, `settle_submitted` in
+`turn_ended`; not tested on its own). So the hook request carries the tool's own turn id
+(`turn`, from Codex's `turn-id`), and a turn end with the same id as the last one applied for the
+agent in this run is heard (the log says `repeats the end of turn <id>; heard, not applied`) and
+not applied, as a stale hook is. A turn end with a new id, or with no id, is applied as before.
+The applied line in the log names the id (`hook codex notify -> done (turn <id>)`), so a later
+run with the real CLI shows whether its repeats share an id. Tested in
+`crates/pondlet/tests/hooks.rs`, `a_codex_turn_end_heard_twice_counts_once`.
 
 ### 6.3 The top agent, two ways
 

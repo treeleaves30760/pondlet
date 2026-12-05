@@ -1736,6 +1736,7 @@ fn hook(
             message: None,
             final_message: final_message.map(str::to_owned),
             ends_turn,
+            turn: None,
             started_ms: None,
         })
         .unwrap()

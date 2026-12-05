@@ -162,6 +162,7 @@ fn set_state(client: &mut Client, state: AgentState, message: Option<&str>) {
             message: message.map(str::to_owned),
             final_message: None,
             ends_turn: false,
+            turn: None,
             started_ms: None,
         })
         .unwrap();

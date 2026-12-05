@@ -787,6 +787,7 @@ fn section_7_budgets() {
                 message: None,
                 final_message: None,
                 ends_turn: false,
+                turn: None,
                 started_ms: None,
             })
             .unwrap();

@@ -457,6 +457,12 @@ pub enum Request {
         /// end).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         ends_turn: bool,
+        /// *(step 17)* The tool's own id of the turn that ended, when it
+        /// gives one (Codex's `turn-id`). A turn end with the same id as the
+        /// last one applied for the agent is heard and not applied: Codex
+        /// has been seen to run `notify` twice for one turn.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn: Option<String>,
         /// When the hook process itself was created, ms since the epoch:
         /// hooks are separate processes that can arrive out of order, and
         /// the daemon orders them by this (never trusted beyond "not in the

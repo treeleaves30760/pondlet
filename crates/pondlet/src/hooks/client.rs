@@ -81,6 +81,7 @@ pub fn request(tool: &str, event: &str, payload: &Value) -> Option<Request> {
         message: signal.message,
         final_message: signal.final_message.map(|text| cut(&text, MAX_FINAL)),
         ends_turn: signal.ends_turn,
+        turn: signal.turn,
         started_ms: None,
     })
 }

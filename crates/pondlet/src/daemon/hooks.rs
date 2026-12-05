@@ -30,6 +30,8 @@ pub(super) struct HookEvent {
     pub message: Option<String>,
     pub final_message: Option<String>,
     pub ends_turn: bool,
+    /// The tool's id of the turn that ended, when it gives one.
+    pub turn: Option<String>,
     /// When the hook's own process was created, as it says.
     pub started_ms: Option<u64>,
 }
@@ -80,7 +82,7 @@ impl Daemon {
         }
         let key: Key = (workspace.clone(), agent.clone());
         let cell = state_key(workspace, agent);
-        let stale = {
+        let (stale, repeated) = {
             let mut registry = lock(&self.registry);
             let rt = registry
                 .workspaces
@@ -97,27 +99,45 @@ impl Daemon {
             let since = rt.run.as_ref().map_or(0, |run| run.started_ms);
             let at = hook.started_ms.map_or(now, |at| at.max(since).min(now));
             let stale = at < rt.last_hook_ms;
-            if !stale {
+            // *(step 17)* The end of a turn already ended, heard again
+            // (Codex 0.171.0 has run `notify` twice for one turn): ending it
+            // again would fire its wires a second time - after a briefing,
+            // with the briefing's reply - and settle as delivered a message
+            // typed since. Heard, not applied.
+            let repeated =
+                !stale && hook.ends_turn && hook.turn.is_some() && hook.turn == rt.last_turn_end;
+            let applied = !stale && !repeated;
+            if applied {
                 rt.last_hook_ms = at;
+                if hook.ends_turn && hook.turn.is_some() {
+                    rt.last_turn_end.clone_from(&hook.turn);
+                }
             }
             rt.hooked = true;
             let view = rt.hooks.get_or_insert_with(Default::default);
             view.heard = true;
-            if !stale {
+            if applied {
                 view.last_event = Some(one_line(&hook.event, 64));
             }
             if view.tool.is_none() {
                 view.tool = Some(one_line(&hook.tool, 32));
             }
-            if hook.ends_turn && !stale {
+            if hook.ends_turn && applied {
                 rt.turn_final = hook.final_message.as_deref().and_then(clean_final);
             }
-            stale
+            (stale, repeated)
         };
-        if stale {
+        if stale || repeated {
+            let why = if stale {
+                "started before one already applied".to_owned()
+            } else {
+                format!(
+                    "repeats the end of turn {}",
+                    one_line(hook.turn.as_deref().unwrap_or_default(), 64)
+                )
+            };
             self.log(&format!(
-                "{workspace}/{agent}: hook {} {} -> {} started before one already applied; \
-                 heard, not applied",
+                "{workspace}/{agent}: hook {} {} -> {} {why}; heard, not applied",
                 one_line(&hook.tool, 32),
                 one_line(&hook.event, 64),
                 hook.state
@@ -130,10 +150,14 @@ impl Daemon {
             });
         }
         self.log(&format!(
-            "{workspace}/{agent}: hook {} {} -> {}",
+            "{workspace}/{agent}: hook {} {} -> {}{}",
             one_line(&hook.tool, 32),
             one_line(&hook.event, 64),
-            hook.state
+            hook.state,
+            hook.turn
+                .as_deref()
+                .map(|turn| format!(" (turn {})", one_line(turn, 64)))
+                .unwrap_or_default()
         ));
         // A tool whose only hook is its turn end (Codex's `notify`) never
         // said the turn began, so the state machine sees no working → done:

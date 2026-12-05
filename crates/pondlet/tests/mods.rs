@@ -226,6 +226,7 @@ fn set_state(client: &mut Client, state: AgentState) {
             message: None,
             final_message: None,
             ends_turn: false,
+            turn: None,
             started_ms: None,
         })
         .unwrap();
