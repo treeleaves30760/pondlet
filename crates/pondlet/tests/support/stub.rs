@@ -31,8 +31,9 @@
 //! the delivery rule presses Enter only once the text shows), `menu=on`
 //! (*(step 17)* opens on a menu, as Codex's update prompt: it draws the
 //! menu, shows nothing typed, and records any Enter or line break that
-//! reaches it in `<agent>.menu`), `late=<ms>` (*(step 17)* reads its input
-//! that long after it arrives, as a program on a loaded machine does),
+//! reaches it in `<agent>.menu`), `late=<ms>` (*(step 17)* busy for that
+//! long after input arrives, then reads everything that arrived meanwhile
+//! back to back, as a program on a loaded machine does),
 //! `burst=<ms>` (*(step 17)* as Codex on Windows: an Enter read within that
 //! long of other input is a line break, not a submit). Control
 //! lines: `osc
@@ -383,19 +384,31 @@ mod rec {
         // Inside a bracketed paste (it may span reads): a line break there
         // is the paste's, not a key.
         let mut in_paste = false;
+        // `late`: what arrived while it was busy, read back to back.
+        let mut backlog: std::collections::VecDeque<(u64, Vec<u8>)> =
+            std::collections::VecDeque::new();
         loop {
-            let Ok((arrived, chunk)) = chunks.recv() else {
-                std::process::exit(0)
+            let (arrived, chunk) = match backlog.pop_front() {
+                Some(next) => next,
+                None => {
+                    let Ok((arrived, chunk)) = chunks.recv() else {
+                        std::process::exit(0)
+                    };
+                    if late > 0 && !chunk.is_empty() {
+                        let due = arrived + late;
+                        let now = now_ms();
+                        if due > now {
+                            std::thread::sleep(Duration::from_millis(due - now));
+                        }
+                        while let Ok(next) = chunks.try_recv() {
+                            backlog.push_back(next);
+                        }
+                    }
+                    (arrived, chunk)
+                }
             };
             if chunk.is_empty() {
                 std::process::exit(0);
-            }
-            if late > 0 {
-                let due = arrived + late;
-                let now = now_ms();
-                if due > now {
-                    std::thread::sleep(Duration::from_millis(due - now));
-                }
             }
             let read_ms = now_ms();
             let chunk = &chunk[..];
