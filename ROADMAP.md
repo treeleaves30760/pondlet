@@ -25,19 +25,22 @@ pondlet is pre-alpha. The source is public; no release is published.
 | 14 | The fixes from the review of the whole tree (three read-only reviewers, 32 findings): the page's session no longer rests on a cookie that every loopback port receives; the screen model cannot be panicked by an agent's output; a torn `mail.jsonl` line no longer breaks `up`; event hooks get the integrity check before every run and the digest becomes SHA-256; the loop guard's rule; start, stop and scope gaps in the daemon | built and accepted (snapshot `step14-accepted`) |
 | 15 | The fixes from the audit of the documents against the binary (24 findings): `deliver = "unconfirmed"` presses Enter into a program that echoes what is typed, and a waiting delivery is tried again by itself; `mod update` turns event hooks off when a mod's files changed; the `review-team` template's lead may do what its role text tells it to; and the documents' wrong facts | built and accepted (snapshot `step15-accepted`) |
 | 16 | The top agent steps in on a loop (the owner's decision of 2026-12-05: keep the loop rule, let the top agent deal with it): the loop guard holds the message instead of ending the run, the run waits on the top agent (an agent CLI told through its prompt, the conductor through a `loop` trigger), which lets it through once (`run let-through`), sends another instruction or stops the run (`run stop --reason`); the person when it cannot or does not, within a bound; shown in `run status`, `run log`, `ls`, the TUI and the page (design 6.3, 6.4) | built and accepted: operated by hand with three shells standing in for agents (the top agent lets a loop through once, the same loop again goes to the person, a worker is refused, a silent top agent's run goes to the person after the bound and finishes once the person lets it through) |
-| 17 | What the first run with a real Codex CLI turned up (2026-12-05), and what a public repository needs: an agent's program is found the way a Windows shell finds it (`run = ["codex"]` failed with os error 193 where a folder on `PATH` holds both an extensionless script and `codex.exe`); a `.gitattributes` so a clone on Windows gets the bytes the tests compare; a held run's lines in `run status` read as sentences; Codex's `notify` arriving twice after one turn ended the turn twice (the repeat fired the agent's wires with the briefing's reply), so a turn end with the turn id of the last one applied is heard and not applied; and what the second run with the real Codex turned up: Enter is pressed only once the agent's screen shows the typed text (an Enter chose Codex's "Update now"; under load the text stayed in Codex's input line), a text not shown within 10 s is left unsent and the person told, nothing is typed into a terminal without bracketed paste, Codex is started with `-c check_for_update_on_startup=false`, an agent whose hooks never speak is said to be so after 30 s, and Codex's thread-title turn (a second `notify` with `{"title":"…"}`) is not taken for the agent's | being built in `../pondlet-wp24` |
+| 17 | What the first run with a real Codex CLI turned up (2026-12-05), and what a public repository needs: an agent's program is found the way a Windows shell finds it (`run = ["codex"]` failed with os error 193 where a folder on `PATH` holds both an extensionless script and `codex.exe`); a `.gitattributes` so a clone on Windows gets the bytes the tests compare; a held run's lines in `run status` read as sentences; Codex's `notify` arriving twice after one turn ended the turn twice (the repeat fired the agent's wires with the briefing's reply), so a turn end with the turn id of the last one applied is heard and not applied; and what the second run with the real Codex turned up: Enter is pressed only once the agent's screen shows the typed text (an Enter chose Codex's "Update now"; under load the text stayed in Codex's input line), a text not shown within 10 s is left unsent and the person told, nothing is typed into a terminal without bracketed paste, Codex is started with `-c check_for_update_on_startup=false`, an agent whose hooks never speak is said to be so after 30 s, and Codex's thread-title turn (a second `notify` with `{"title":"…"}`) is not taken for the agent's | built and accepted (2026-12-05): the gate, and a run with the real Codex CLI 0.174.0 through a team file that says `run = ["codex"]` (two agents, one with hooks and one with `hooks = "none"`: both started on Codex's prompt, each message was typed, submitted and answered as asked) |
 
 Steps 5, 6 (TUI and layouts) and 8 were built side by side from `step4-accepted` and merged
 three-way into this tree; so were the polish package (both halves) and step 9a (built from
 `step5-accepted`, merged onto `polished-568`).
 
-**Now: step 17** is being built in `../pondlet-wp24` (see the table). The owner answered the
-open questions on 2026-12-05: the decisions made while he was away stand, the source is public
-(no release), Codex may be started for simple tests inside the workspace folder, and the website
-has started (`../pondlet-website`).
+**Now:** nothing is being built in this tree; the website (`../pondlet-website`) is. The owner
+answered the open questions on 2026-12-05: the decisions made while he was away stand, the
+source is public (no release), Codex may be started for simple tests inside the workspace
+folder, and the website has started.
 
-**Last: step 16** (accepted) - the top agent steps in on a loop. The loop guard holds the
-message instead of ending the run; the run waits on the top agent, then on the person.
+**Last: step 17** (accepted) - what two runs with the real Codex CLI turned up. The one that
+matters most: Enter is pressed only once the agent's screen shows the text pondlet typed. The
+old rule pressed it after a pause whether or not the text had arrived, and on 2026-12-05 that
+Enter answered Codex's update prompt with its default and upgraded the installed Codex. Before
+it, step 16 (accepted): the top agent steps in on a loop.
 Not seen: an agent CLI as top agent acting on the notice by itself (stand-in shells were typed
 into by hand), and the conductor path outside the tests.
 
@@ -85,11 +88,13 @@ why an agent has no hooks; `m` on the conductor writes to its brain during a run
 
 **Next**, in this order where one depends on another:
 
-1. **The real-CLI checks of each hook door** - *Codex was checked on 2026-12-05 (0.171.0, two
-   agents: the `notify` door sets `done`, a team without hooks reads Codex's own terminal
-   signals, briefing and messages are typed and submitted, the answers are the ones asked for,
-   Codex's own settings file is byte for byte as before). `pondlet report` called by Codex
-   itself and a workflow with real agents are not seen yet.* The other tools remain:
+1. **The real-CLI checks of each hook door** - *Codex was checked on 2026-12-05 (0.171.0 and
+   0.174.0, two agents: the `notify` door sets `done`, a team without hooks reads Codex's own
+   terminal signals, messages are typed and submitted, the answers are the ones asked for,
+   Codex's own settings file is byte for byte as before). Not seen yet with a real agent: a
+   briefing under the new Enter rule, `pondlet report` called by Codex itself, a wire, a
+   workflow, and the "typed, not sent" path (stand-ins only: no real prompt was provoked on
+   purpose).* The other tools remain:
    only the owner can run them (they start a real
    agent CLI and spend its quota): per tool, the hook fires, `pondlet hook` exits 0 quietly, the
    turn is not altered, and the final message arrives (see "Still to find out").
@@ -102,12 +107,19 @@ why an agent has no hooks; `m` on the conductor writes to its brain during a run
 4. **Fetch a real mod from GitHub once** (`pondlet mod install owner/repo@ref`): the tests use a
    local repository through a debug-only override, so the `https://github.com/` path itself has
    not been run. Only the owner can decide to touch the network.
-5. **The website's conditions are met except for the owner's checks** (1, 2 and 4 above): the
-   product is built, it has been operated end to end in Chrome, and templates, example mods and
-   documentation exist. The website is not started until the owner has run those checks or says
-   to go ahead without them: it must show the real product with real agent CLIs, which only the
-   owner may start. The documentation is English only; a Traditional Chinese edition belongs to
-   the website stage.
+5. **The website is being built** in `../pondlet-website` (the owner said to start on
+   2026-12-05). It must show the real product; its captures still come from stand-in programs,
+   so a capture of a team of real agent CLIs is owed to it now that Codex runs. The
+   documentation is English only; the site carries the Traditional Chinese.
+6. **Left open by step 17:** a program that never turns bracketed paste on gets nothing typed
+   (every agent CLI pondlet has hooks for turns it on; a plain shell as a team member does
+   not): decide whether such a program may opt in by name in its team file. An agent with
+   `deliver = "unconfirmed"` that sits on a question with a text field would show the typed
+   text, and so get its Enter: nothing prevents it, and `docs/concepts.md` does not say so yet. Gemini CLI's update
+   notification (`general.enableAutoUpdateNotification`) is not turned off, and no equivalent
+   was found for Claude Code, Qwen Code or Droid. The page's inbox draws a line break inside a
+   message as a return glyph with no space around it ("the⏎tests"). The TUI's dim greys are
+   under 4.5:1 against its background.
 6. **The wide-screen pass on the page is built (step 13) and waits for the owner's eye.** It was
    his to decide and was built while he was away: one root size that grows with the window
    (13.5 to 17 px), lengths in `rem`, terminals scaled up to 1.5x, a readable measure for
