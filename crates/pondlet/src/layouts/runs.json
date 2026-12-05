@@ -1,0 +1,36 @@
+{
+  "id": "runs",
+  "name": "Runs",
+  "description": "A workflow run as it goes: the tree and the board on the left, the run and its log, and the daemon's log, on the right",
+  "tabs": [
+    {
+      "id": "run",
+      "title": "run",
+      "root": {
+        "type": "split",
+        "dir": "row",
+        "sizes": [38, 62],
+        "children": [
+          {
+            "type": "split",
+            "dir": "column",
+            "sizes": [55, 45],
+            "children": [
+              { "type": "pane", "panels": [{ "panel": "tree" }] },
+              { "type": "pane", "panels": [{ "panel": "board" }] }
+            ]
+          },
+          {
+            "type": "split",
+            "dir": "column",
+            "sizes": [68, 32],
+            "children": [
+              { "type": "pane", "panels": [{ "panel": "runs" }] },
+              { "type": "pane", "panels": [{ "panel": "log" }, { "panel": "inbox" }] }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

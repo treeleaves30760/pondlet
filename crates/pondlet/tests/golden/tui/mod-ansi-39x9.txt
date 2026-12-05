@@ -1,0 +1,9 @@
+ pondlet  mods  │  ◆ 1  ● 1  ✓ 1  20:00
+╭─┐agents 6┌───────────────┐up┌─┐down┌─
+│ name              state    age  last
+╰─┘⏎ attach└─┘message└─┘stop└──────────
+╭─┐Git status 19:59┌─────────┐refresh┌─
+│ green: 14 passed
+│ red: 0 failed
+│ progress 100%
+╰──────────────────────────────────────

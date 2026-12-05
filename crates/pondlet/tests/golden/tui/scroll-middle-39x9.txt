@@ -1,0 +1,9 @@
+ pondlet  1:agents  2:team        20:00
+╭─┐agents 14┌───┐↑ 6 more┌─┐up┌─┐down┌─
+│ name              state    age  last
+│   ├─ - docs       stopped
+│   ├─ ○ worker-01  idle     42s
+│   ├─ ○ worker-02  idle     42s
+│   ├─ ● worker-03  working  42s
+│▌  ├─ ○ worker-04  idle     42s
+╰─┘⏎ attach└─┘message└─┘stop└──────────

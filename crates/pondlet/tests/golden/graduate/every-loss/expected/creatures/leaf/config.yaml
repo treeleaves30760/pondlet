@@ -1,0 +1,17 @@
+name: leaf
+system_prompt_file: system.md
+mcp_servers:
+  - name: docs
+    transport: stdio
+    command: npx
+    args:
+      - "-y"
+      - "@scope/docs-mcp"
+      - "--root"
+      - "${HOME}"
+    env:
+      MODE: "on"
+      TOKEN: "${DOCS_TOKEN}"
+  - name: search
+    transport: streamable_http
+    url: "http://localhost:7000/mcp"

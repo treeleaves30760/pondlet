@@ -1,0 +1,14 @@
+name: pair
+version: "0.1.0"
+description: "Graduated from the pondlet team 'pair'"
+creatures:
+  - name: writer
+    path: creatures/writer
+    description: "pondlet agent 'writer'"
+  - name: editor
+    path: creatures/editor
+    description: "pondlet agent 'editor'"
+terrariums:
+  - name: pair
+    path: terrariums/pair
+    description: "The pondlet team 'pair'"

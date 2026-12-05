@@ -1,0 +1,16 @@
+# A pondlet mod: one action on the selected agent - ask it for a standup. It
+# sends one message, so it asks for `send` and nothing else.
+id = "nudge"
+name = "Nudge"
+version = "1.0.0"
+description = "Ask the selected agent for a standup: what is done, what it is on, what is in its way"
+min_pondlet_version = "0.0.1"
+permissions = ["send"]
+
+[[actions]]
+id = "standup"
+title = "Ask for a standup"
+description = "Sends the selected agent one message; it answers with pondlet report"
+contexts = ["agent"]
+command = { windows = ["cmd", "/d", "/c", ".\\nudge.cmd"], unix = ["sh", "./nudge.sh"] }
+timeout = 20

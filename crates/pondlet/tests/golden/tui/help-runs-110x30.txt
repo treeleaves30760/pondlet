@@ -1,0 +1,30 @@
+ pondlet  runs  │  ◆ 1 blocked  ● 1 working  ✓ 1 done  ○ 1 idle  ? 1 unknown  ✉ 2 waiting               20:00
+╭─┐agents 6┌─────────────────┐up┌─┐down┌─╮╭─┐run-4hx81mzq · review┌───────────────────────┐run┌─┐R stop run┌─╮
+│ name              state    age  last   ││ running · round 2 of 6 · 35m left · with developer               │
+│ ◆ review-team     blocked  5/6 up      ││ task fix the flaky test in parser.rs                             │
+│   ○ lead          idle     42s         ││ #tasks → #approved                                               │
+│▌  ├─ ● developer  working  42s  ✉2     ││ mail waiting for developer                                       │
+│   │  └─ ✓ tester                                                                                           │
+│   ├─ ◆ reviewer  ╭─┐keys · any key or click closes┌────────────────────────────────────╮  test in…         │
+│   ├─ ? scout     │ ↑ ↓  j k  move, or scroll a box      ⏎  a attach (Ctrl-] returns)   │ test in parser.rs │
+│   └─ - docs      │ PgUp PgDn a page up / down           m    message the agent         │                   │
+│                  │ Home End  the top / the end (g G)    c    message a #channel        │ er.rs covered     │
+│                  │ tab       next box (shift-tab back)  s    stop / start the agent    │                   │
+│                  │ 1-9       switch tab                 x    remove the agent          │                   │
+│                  │ w         next panel in a box        u  d up / down the team        │                   │
+│                  │ v         inbox / reports            r  R start / stop a run        │                   │
+╰─┘⏎ attach└─┘mess │ L         next layout                b    append to the board       │                   │
+╭─┐board · review- │ q  Ctrl-C quit; agents keep running  S    start / stop the daemon   │                   │
+│ # Goal: ship the │                                      i    write a starter team file │                   │
+│ - [x] failing te │                                      M    a mod's actions           │                   │
+│ - [ ] fix review │                                                                     │ ──────────────────╯
+│ - blocked: which │ Every highlighted key in a border is a button too.                  │ ──────────────────╮
+│                  │ Destructive keys ask first; esc, n or q cancel.                     │ 09)               │
+│                  ╰─┘esc close└─────────────────────────────────────────────────────────╯                   │
+│                                                                                          lege rule…        │
+│                                        ││ 19:59:40 run-4hx81mzq: round 2                                   │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+╰────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer: it is working; mail waits until it says idle       L layout  ? help  q quit

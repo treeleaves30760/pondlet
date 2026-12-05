@@ -1,0 +1,32 @@
+terrarium:
+  name: build-loop
+  root:
+    system_prompt_file: prompts/root.md
+    termination:
+      max_turns: 10
+      max_duration: 1800
+  creatures:
+    - name: coder
+      base_config: "../../creatures/coder"
+      output_wiring:
+        - to: tester
+          with_content: true
+          prompt: "[output-wire from {source}] Test this change:\n\n{content}"
+      channels:
+        listen:
+          - work
+        can_send: []
+    - name: tester
+      base_config: "../../creatures/tester"
+      output_wiring:
+        - to: root
+          with_content: true
+      channels:
+        listen: []
+        can_send:
+          - green
+  channels:
+    work:
+      description: Tasks for the coder
+    green:
+      description: The tests pass

@@ -1,0 +1,24 @@
+ pondlet  1:focus  2:full  │  ◆ 1  ● 1  ✓ 1  ○ 1  ? 1  ✉ 2 waiting        20:00
+╭─┐developer ● working┌─────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from osc, 42s ago · pid 4009 · ✉ 2 waiting                             │
+│ > fix the failing test in parser.rs                                          │
+│                                                                              │
+│   Reading crates/parser/src/lib.rs                                           │
+│   Running cargo test -p parser                                               │
+│     test parse_empty ... ok                                                  │
+│     test parse_nested ... FAILED                                             │
+│   ● Working (12s · esc to interrupt)                                         │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer…   ⏎ attach           L layout  ? help  q quit

@@ -1,0 +1,9 @@
+ pondlet  1:wall  2:pick  │  ◆ 1  20:00
+
+   ╭─┐remove developer?┌────────────╮
+   │ developer will be stopped and  │
+   │ removed from the running team. │
+   │ It stays in pondlet.toml: the  │
+   │ … 3 more - a taller terminal…  │
+   ╰─┘yes└─┘no└─────────────────────╯
+

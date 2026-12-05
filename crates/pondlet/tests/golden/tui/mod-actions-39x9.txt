@@ -1,0 +1,9 @@
+ pondlet  mods  │  ◆ 1  ● 1  ✓ 1  20:00
+
+  ╭─┐mod actions for developer┌──────╮
+  │   1 Commit what the agent…       │
+  │ › 2 Post git status to the board │
+  │   3 Tag the run's commit       … │
+  │   4 Fetch every remote         … │
+  ╰─┘⏎ run└─┘esc cancel└─────────────╯
+

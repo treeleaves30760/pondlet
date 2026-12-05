@@ -1,0 +1,24 @@
+ pondlet  1:agents  2:team  │  ◆ 1  ● 1  ✓ 1  ○ 1  ? 1  ✉ 2 waiting       20:00
+╭─┐agents 6┌────────────────────────────────────────────┐↑ 1 more┌─┐up┌─┐down┌─╮
+│ name              state    age  last                                         │
+│   ○ lead          idle     42s                                               │
+│   ├─ ● developer  working  42s  ✉2 it is working; mail waits until it says…  │
+│   │  └─ ✓ tester  done     42s  → developer: - 14 tests pass; parser.rs…     │
+│   ├─ ◆ reviewer   blocked  42s  which database should the migration target?  │
+│▌  ├─ ? scout      unknown  42s                                               │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└───────────────┘↓ 1 more└─┘c #channel└─╯
+╭─┐scout ? unknown┌─────────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from activity, 42s ago · pid 4005 · no hooks                           │
+│ (connecting to its screen)                                                   │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+╭─┐inbox · scout┌─┐w board┌────────────────────────────────────────┐v reports┌─╮
+│ no mail waiting · 0 in all                                                   │
+│ no messages - m sends one                                                    │
+│                                                                              │
+╰─┘message└───────────────────────────────────────────────────────┘c #channel└─╯
+ ⏎ attach · m message · s stop · x remove              L layout  ? help  q quit

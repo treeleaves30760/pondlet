@@ -1,0 +1,30 @@
+ pondlet  review  │  ◆ 1 blocked  ● 1 working  ✓ 1 done  ○ 1 idle  ? 1 unknown  ✉ 2 waiting             20:00
+╭─┐agents 6┌──────────────────────────────┐up┌─┐down┌─╮╭─┐inbox · developer┌─────────────────────┐v reports┌─╮
+│ name              state    age  last                ││ ✉ 2 messages waiting · 1 unconfirmed (typed…        │
+│ ◆ review-team     blocked  5/6 up · …\review-team   ││ waits: it is working; mail waits until it says idle │
+│   ○ lead          idle     42s                      ││ 20s user (undelivered) also bump the version        │
+│▌  ├─ ● developer  working  42s  ✉2 it is working…   ││  1m #review · reviewer (unconfirmed) a \x1b[31mred… │
+│   │  └─ ✓ tester  done     42s  → developer         ││  5m lead (delivered) fix the failing test in…       │
+│   ├─ ◆ reviewer   blocked  42s  which database…     ││                                                     │
+│   ├─ ? scout      unknown  42s                      ││                                                     │
+│   └─ - docs       stopped                           ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└─┘c #channel└─╯│                                                     │
+╭─┐board · review-team┌────────────────────┐b append┌─╮│                                                     │
+│ # Goal: ship the parser                             ││                                                     │
+│ - [x] failing test found                            ││                                                     │
+│ - [ ] fix reviewed                                  ││                                                     │
+│ - blocked: which database?                          ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─────────────────────────────────────────────────────╯╰─┘message└──────────────────────────────┘c #channel└─╯
+ ✉ 2 messages wait for developer: it is working; mail waits until it says idle       L layout  ? help  q quit

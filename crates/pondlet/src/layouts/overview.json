@@ -1,0 +1,49 @@
+{
+  "id": "overview",
+  "name": "Overview",
+  "description": "The team as a tree, the selected agent's screen, its inbox; a second tab for runs, the board and the log",
+  "tabs": [
+    {
+      "id": "agents",
+      "title": "agents",
+      "root": {
+        "type": "split",
+        "dir": "row",
+        "sizes": [38, 62],
+        "children": [
+          { "type": "pane", "panels": [{ "panel": "tree" }] },
+          {
+            "type": "split",
+            "dir": "column",
+            "sizes": [62, 38],
+            "children": [
+              { "type": "pane", "panels": [{ "panel": "terminal", "params": { "agent": "@selected" } }] },
+              { "type": "pane", "panels": [{ "panel": "inbox" }, { "panel": "board" }], "active": 0 }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "team",
+      "title": "team",
+      "root": {
+        "type": "split",
+        "dir": "row",
+        "sizes": [55, 45],
+        "children": [
+          { "type": "pane", "panels": [{ "panel": "runs" }] },
+          {
+            "type": "split",
+            "dir": "column",
+            "sizes": [50, 50],
+            "children": [
+              { "type": "pane", "panels": [{ "panel": "board" }] },
+              { "type": "pane", "panels": [{ "panel": "log" }] }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

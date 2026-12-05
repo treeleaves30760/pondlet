@@ -1,0 +1,24 @@
+ pondlet  1:wall  2:pick  │  ◆ 1  ● 1  ✓ 1  ○ 1  ? 1  ✉ 2 waiting         20:00
+╭─┐lead ○ idle┌─────────────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from osc, 42s ago · pid 4004                                           │
+│ > waiting for reports                                                        │
+│   2 agents working below me                                                  │
+│                                                                              │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+╭─┐developer ● working┌─────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from osc, 42s ago · pid 4009 · ✉ 2 waiting                             │
+│     test parse_nested ... FAILED                                             │
+│   ● Working (12s · esc to interrupt)                                         │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+╭─┐tester ✓ done┌───────────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from report, 42s ago · pid 4006                                        │
+│ 14 passed; 0 failed                                                          │
+│                                                                              │
+│                                                                              │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+╭─┐reviewer ◆ blocked┌──────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from report, 42s ago · pid 4008                                        │
+│ ? which database should the migration target?                                │
+│   (postgres / sqlite)                                                        │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer…   ⏎ attach           L layout  ? help  q quit

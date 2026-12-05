@@ -1,0 +1,29 @@
+{
+  "id": "focus",
+  "name": "Focus",
+  "description": "One agent's terminal as large as it gets beside a slim tree; a second tab shows the terminal alone",
+  "tabs": [
+    {
+      "id": "focus",
+      "title": "focus",
+      "root": {
+        "type": "split",
+        "dir": "row",
+        "sizes": [28, 72],
+        "children": [
+          {
+            "type": "split",
+            "dir": "column",
+            "children": [{ "type": "pane", "panels": [{ "panel": "tree" }] }]
+          },
+          { "type": "pane", "panels": [{ "panel": "terminal", "params": { "agent": "@selected" } }] }
+        ]
+      }
+    },
+    {
+      "id": "full",
+      "title": "full",
+      "root": { "type": "pane", "panels": [{ "panel": "terminal", "params": { "agent": "@selected" } }] }
+    }
+  ]
+}

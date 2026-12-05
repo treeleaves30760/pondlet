@@ -1,0 +1,28 @@
+{
+  "id": "dashboard",
+  "name": "Dashboard",
+  "description": "The tree beside two mod panels: the example mods digest (the whole team at once) and changes (git status of the team's folder)",
+  "tabs": [
+    {
+      "id": "dashboard",
+      "title": "dashboard",
+      "root": {
+        "type": "split",
+        "dir": "row",
+        "sizes": [38, 62],
+        "children": [
+          { "type": "pane", "panels": [{ "panel": "tree" }] },
+          {
+            "type": "split",
+            "dir": "column",
+            "sizes": [55, 45],
+            "children": [
+              { "type": "pane", "panels": [{ "panel": "digest/team" }] },
+              { "type": "pane", "panels": [{ "panel": "changes/files" }] }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

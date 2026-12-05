@@ -1,0 +1,28 @@
+{
+  "id": "review",
+  "name": "Review",
+  "description": "For the person reviewing: the selected agent's mail and reports (v) at full height, the tree and the board's checklist beside them",
+  "tabs": [
+    {
+      "id": "review",
+      "title": "review",
+      "root": {
+        "type": "split",
+        "dir": "row",
+        "sizes": [50, 50],
+        "children": [
+          {
+            "type": "split",
+            "dir": "column",
+            "sizes": [55, 45],
+            "children": [
+              { "type": "pane", "panels": [{ "panel": "tree" }] },
+              { "type": "pane", "panels": [{ "panel": "board" }] }
+            ]
+          },
+          { "type": "pane", "panels": [{ "panel": "inbox" }] }
+        ]
+      }
+    }
+  ]
+}

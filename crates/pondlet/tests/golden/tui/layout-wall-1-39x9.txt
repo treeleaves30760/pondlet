@@ -1,0 +1,9 @@
+ pondlet  1:wall  2:pick  │  ◆ 1  20:00
+╭─┐lead ○ idle┌─────────────┐⏎ attach┌─
+│ state from osc, 42s ago · pid 4004
+│ > waiting for reports
+│   2 agents working below me
+│
+│
+│
+╰─┘message└────────────────────────────

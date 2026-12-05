@@ -1,0 +1,24 @@
+ pondlet  1:agents  2:team  │  ◆ 1  ● 1  ✓ 1  ○ 1  ? 1  ✉ 2 waiting       20:00
+╭─┐run-4hx81mzq · review┌─────────────────────┐↑ 1 earlier┌─┐run┌─┐R stop run┌─╮
+│ running · round 2 of 6 · 35m left · with developer                           │
+│ task fix the flaky test in parser.rs                                         │
+│ #tasks → #approved                                                           │
+│ mail waiting for developer                                                   │
+│ log · 6 records                                                              │
+│ 19:50:01 posted   user → #tasks: fix the flaky test in parser.rs             │
+│ 19:50:10 typed    into developer (from user)                                 │
+│ 19:55:00 reported tester: - 14 tests pass; parser.rs covered                 │
+│ 19:55:01 wire     developer → reviewer fired                                 │
+│ 19:58:00 round    2                                                          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─┐board · review-team┌─────────────────────────────────────────────┐b append┌─╮
+│ # Goal: ship the parser                                                      │
+│ - [x] failing test found                                                     │
+│ - [ ] fix reviewed                                                           │
+╰───────────────────────────────────────────────────────────────────┘↓ 1 more└─╯
+╭─┐daemon log┌───────────────────────────────────────────────────┐↑ 1 earlier┌─╮
+│ 19:58:01 ws-7qk2m9xb/developer: osc idle                                     │
+│ 19:59:12 refused ws-7qk2m9xb/scout by the privilege rule: sending to 'lead'  │
+│ 19:59:40 run-4hx81mzq: round 2                                               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer…   ⏎ attach           L layout  ? help  q quit

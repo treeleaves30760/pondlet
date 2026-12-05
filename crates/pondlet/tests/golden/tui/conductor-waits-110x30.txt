@@ -1,0 +1,30 @@
+ pondlet  1:agents  2:team  │  ✓ 1 done  ○ 1 idle  ◆ a run waits on you                                 20:00
+╭─┐agents 3┌──────────────────────────────┐up┌─┐down┌─╮╭─┐conductor ▸ built-in top agent┌────────────────────╮
+│ name           state    age  last                   ││ no terminal: the daemon runs it                     │
+│ ○ build-loop   idle     3/3 up · C:\work\build-loop ││ its brain is ["claude", "-p"], asked on reports no  │
+│▌  ▸ conductor  conductor     its brain is…          ││ wire routes, on your messages while a run goes, and │
+│   ├─ ○ coder   idle     42s                         ││ when a run stalls                                   │
+│   └─ ✓ tester  done     42s  → conductor: 3 tests…  ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     │╰─────────────────────────────────────────────────────╯
+│                                                     │╭─┐inbox · conductor┌─┐w board┌───────────┐v reports┌─╮
+│                                                     ││ no mail waiting · 0 in all                          │
+│                                                     ││ no messages - m writes to its brain                 │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─┘message└─┘x remove└───────────────────┘c #channel└─╯╰─┘message└──────────────────────────────┘c #channel└─╯
+ ◆ run-8c2kq4fz waits on you: postgres or sqlite for the migration tests?            L layout  ? help  q quit

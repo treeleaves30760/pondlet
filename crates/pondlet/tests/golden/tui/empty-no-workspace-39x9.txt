@@ -1,0 +1,9 @@
+ pondlet  1:agents  2:team        20:00
+╭─┐agents 0┌───────────────────────────
+│ no team is up here
+│ i writes a starter pondlet.toml in
+│ C:\work\scratch
+│
+│
+│
+╰──────────────────────────────────────

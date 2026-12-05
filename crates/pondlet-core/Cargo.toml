@@ -1,0 +1,28 @@
+[package]
+name = "pondlet-core"
+description = "Data model, team file and its rules, workspace store, agent state, and the adapter traits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+# The advisory file lock (`flock` / `LockFile`, `file_lock.rs`) and the owner
+# check of the config directory (`geteuid`, `fs_util.rs`).
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

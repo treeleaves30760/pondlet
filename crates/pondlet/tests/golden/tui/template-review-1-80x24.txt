@@ -1,0 +1,24 @@
+ pondlet  review  │  ◆ 1  ● 1  ✓ 1  ○ 1  ? 1  ✉ 2 waiting                 20:00
+╭─┐agents 6┌───────────────────────────────────────────────────────┐up┌─┐down┌─╮
+│ name              state    age  last                                         │
+│ ◆ review-team     blocked  5/6 up · C:\work\review-team                      │
+│   ○ lead          idle     42s                                               │
+│▌  ├─ ● developer  working  42s  ✉2 it is working; mail waits until it says…  │
+│   │  └─ ✓ tester  done     42s  → developer: - 14 tests pass; parser.rs…     │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└───────────────┘↓ 3 more└─┘c #channel└─╯
+╭─┐board · review-team┌─────────────────────────────────────────────┐b append┌─╮
+│ # Goal: ship the parser                                                      │
+│ - [x] failing test found                                                     │
+╰───────────────────────────────────────────────────────────────────┘↓ 2 more└─╯
+╭─┐inbox · developer┌──────────────────────────────────────────────┐v reports┌─╮
+│ ✉ 2 messages waiting · 1 unconfirmed (typed, never confirmed) · 4 in all     │
+│ waits: it is working; mail waits until it says idle                          │
+│ 20s user (undelivered) also bump the version                                 │
+│  1m #review · reviewer (unconfirmed) a \x1b[31mred\x1b[0m line from an agent │
+│  5m lead (delivered) fix the failing test in parser.rs                       │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰─┘message└───────────────────────────────────────────────────────┘c #channel└─╯
+ ✉ 2 messages wait for developer…   ⏎ attach           L layout  ? help  q quit

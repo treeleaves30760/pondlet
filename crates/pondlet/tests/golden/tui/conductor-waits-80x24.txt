@@ -1,0 +1,24 @@
+ pondlet  1:agents  2:team  │  ✓ 1 done  ○ 1 idle  ◆ a run waits on you   20:00
+╭─┐agents 3┌───────────────────────────────────────────────────────┐up┌─┐down┌─╮
+│ name           state    age  last                                            │
+│ ○ build-loop   idle     3/3 up · C:\work\build-loop                          │
+│▌  ▸ conductor  conductor     its brain is ["claude", "-p"], asked on…        │
+│   ├─ ○ coder   idle     42s                                                  │
+│   └─ ✓ tester  done     42s  → conductor: 3 tests fail in parser.rs          │
+│                                                                              │
+╰─┘message└─┘x remove└────────────────────────────────────────────┘c #channel└─╯
+╭─┐conductor ▸ built-in top agent┌─────────────────────────────────────────────╮
+│ no terminal: the daemon runs it                                              │
+│ its brain is ["claude", "-p"], asked on reports no wire routes, on your      │
+│ messages while a run goes, and when a run stalls                             │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─┐inbox · conductor┌─┐w board┌────────────────────────────────────┐v reports┌─╮
+│ no mail waiting · 0 in all                                                   │
+│ no messages - m writes to its brain                                          │
+│                                                                              │
+╰─┘message└───────────────────────────────────────────────────────┘c #channel└─╯
+ ◆ run-8c2kq4fz waits on you: postgres or sqlite…      L layout  ? help  q quit

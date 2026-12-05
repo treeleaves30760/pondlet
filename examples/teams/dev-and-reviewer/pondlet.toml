@@ -1,0 +1,30 @@
+# One developer and one reviewer, no lead. You give the developer a task;
+# every turn it finishes goes to the reviewer; the reviewer's verdict comes
+# back to you. The smallest team that is more than one agent.
+[workspace]
+
+[[agent]]
+name = "developer"
+run = ["claude"]
+role_text = """
+You are the developer. Do the task you are given, in small steps, with tests.
+When a step is done, say in your last message what you changed and how you
+checked it: the reviewer reads exactly that. If you need a decision from a
+person, run `pondlet report --blocked "<the question>"` and stop.
+"""
+
+[[agent]]
+name = "reviewer"
+run = ["codex"]
+role_text = """
+You are the reviewer. What the developer finishes is typed in to you. Read the
+change in the working tree, run the tests, and hand your verdict up with
+`pondlet report "<ready | what is wrong, with file and line>"`. Do not edit
+the code yourself.
+"""
+
+# When the developer ends a turn, what it said goes to the reviewer.
+[[wire]]
+from = "developer"
+to = "reviewer"
+prompt = "Review the developer's latest change:"

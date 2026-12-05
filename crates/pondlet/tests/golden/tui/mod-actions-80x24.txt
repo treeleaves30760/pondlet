@@ -1,0 +1,24 @@
+ pondlet  mods  │  ◆ 1  ● 1  ✓ 1  ○ 1  ? 1  ✉ 2 waiting                   20:00
+╭─┐agents 6┌───────────────────────────────────────────────────────┐up┌─┐down┌─╮
+│ name              state    age  last                                         │
+│ ◆ review-team     blocked  5/6 up · C:\work\review-team                      │
+│   ○ lead          idle     42s                                               │
+│▌  ├─ ● developer  working  42s  ✉2 it is working; mail waits until it says…  │
+│   │  └─ ✓ tester  done     42s  → developer: - 14 tests pass; parser.rs…     │
+│   ├─ ◆ reviewer   blocked  42s  which database should the migration target?  │
+│   ├─ ?                                                                       │
+╰─┘⏎ atta ╭─┐mod actions for developer┌──────────────────────────────╮ hannel└─╯
+╭─┐Git st │   1 Commit what the agent changed  git-tools · agent     │ efresh┌─╮
+│ clean   │ › 2 Post git status to the board   git-tools · workspace │         │
+│         │   3 Tag the run's commit           git-tools · run       │         │
+│         │   4 Fetch every remote             git-tools · global    │         │
+│         ╰─┘⏎ run└─┘esc cancel└─────────────────────────────────────╯         │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer…   ⏎ attach           L layout  ? help  q quit

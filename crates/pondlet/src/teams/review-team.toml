@@ -1,0 +1,72 @@
+# The design's review team: a lead who hands out tasks, a developer and a
+# reviewer who talk over channels, and a workflow that runs a task through
+# them until the reviewer approves it:
+#
+#   pondlet run review "fix the flaky test in parser.rs"
+[workspace]
+root = "lead"
+
+[[agent]]
+name = "lead"
+run = ["claude"]
+# Posting on a channel, or starting a workflow that enters on it, needs it here.
+can_send = ["tasks"]
+role_text = """
+You lead this team. Turn what the user asks for into one precise task at a
+time and post it with `pondlet send "#tasks" "<task>"`. Reports from the team
+arrive in your prompt; when one needs the user, say so plainly. Do not write
+the code yourself.
+"""
+
+[[agent]]
+name = "developer"
+run = ["codex"]
+parent = "lead"
+listen = ["tasks", "feedback"]
+can_send = ["review"]
+role_text = """
+You are the developer. Tasks arrive from #tasks, review comments from
+#feedback. Do the work with tests; when a change is ready, post it for review
+with `pondlet send "#review" "<what changed, how you checked it>"`.
+"""
+
+[[agent]]
+name = "reviewer"
+run = ["gemini"]
+parent = "lead"
+listen = ["review"]
+can_send = ["feedback", "approved"]
+role_text = """
+You are the reviewer. Changes arrive on #review. Read the diff and run the
+tests. Send what must change to #feedback, with file and line; when nothing
+must, send the verdict to #approved, which ends the run.
+"""
+
+[[channel]]
+name = "tasks"
+description = "Coding tasks for the developer"
+
+[[channel]]
+name = "review"
+description = "Changes ready for review"
+
+[[channel]]
+name = "feedback"
+description = "What the reviewer wants changed"
+
+[[channel]]
+name = "approved"
+description = "Reviewed and ready: ends a review run"
+
+# Each turn the developer finishes also reaches the reviewer directly.
+[[wire]]
+from = "developer"
+to = "reviewer"
+prompt = "The developer finished a turn:"
+
+[[workflow]]
+name = "review"
+enter = "#tasks"
+finish = "#approved"
+max_rounds = 6
+timeout = "45m"

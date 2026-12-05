@@ -1,0 +1,30 @@
+ pondlet  1:agents  2:team  │  ◆ 1 blocked  ● 3 working  ✓ 1 done  ○ 7 idle  ? 1 unknown  ✉ 3 waiting   20:00
+╭─┐agents 14┌─────────────────────────────┐up┌─┐down┌─╮╭─┐worker-04 ○ idle┌───────────────────────┐⏎ attach┌─╮
+│ name              state    age  last                ││ state from osc, 42s ago · pid 4009                  │
+│ ◆ review-team     blocked  13/14 up · …\review-team ││ (connecting to its screen)                          │
+│   ○ lead          idle     42s                      ││                                                     │
+│   ├─ ● developer  working  42s  ✉2 it is working…   ││                                                     │
+│   │  └─ ✓ tester  done     42s  → developer         ││                                                     │
+│   ├─ ◆ reviewer   blocked  42s  which database…     ││                                                     │
+│   ├─ ? scout      unknown  42s                      ││                                                     │
+│   ├─ - docs       stopped                           ││                                                     │
+│   ├─ ○ worker-01  idle     42s                      ││                                                     │
+│   ├─ ○ worker-02  idle     42s                      ││                                                     │
+│   ├─ ● worker-03  working  42s                      ││                                                     │
+│▌  ├─ ○ worker-04  idle     42s                      ││                                                     │
+│   ├─ ○ worker-05  idle     42s  ✉1 it is working…   ││                                                     │
+│   ├─ ● worker-06  working  42s                      ││                                                     │
+│   ├─ ○ worker-07  idle     42s                      ││                                                     │
+│   └─ ○ worker-08  idle     42s                      │╰─┘message└───────────────────────────────────────────╯
+│                                                     │╭─┐inbox · worker-04┌─┐w board┌───────────┐v reports┌─╮
+│                                                     ││ no mail waiting · 0 in all                          │
+│                                                     ││ no messages - m sends one                           │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└─┘c #channel└─╯╰─┘message└──────────────────────────────┘c #channel└─╯
+ ⏎ attach · m message · s stop · x remove                                            L layout  ? help  q quit

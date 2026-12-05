@@ -1,0 +1,49 @@
+terrarium:
+  name: every-loss
+  max_creatures: 4
+  root:
+    system_prompt_file: prompts/root.md
+    termination:
+      max_turns: 6
+      max_duration: 5400
+  creatures:
+    - name: mid
+      base_config: "../../creatures/mid"
+      output_wiring:
+        - to: root
+          with_content: false
+          prompt: "[output-wire from {source}] mid finished a turn {{see below}}"
+      channels:
+        listen:
+          - leaf-channel
+        can_send:
+          - "yes"
+          - "123"
+    - name: leaf
+      base_config: "../../creatures/leaf"
+      output_wiring:
+        - to: mid
+          with_content: true
+          prompt: "[output-wire from {source}] Leaf says:\n\n{content}"
+      channels:
+        listen:
+          - "123"
+        can_send:
+          - leaf-channel
+          - report_to_root-channel
+    - name: loner
+      base_config: "../../creatures/loner"
+      output_wiring:
+        - to: root
+          with_content: true
+      channels:
+        listen: []
+        can_send:
+          - report_to_root-channel
+  channels:
+    leaf-channel:
+      description: "Work for: the leaf # not a comment"
+    "yes": {}
+    "123":
+      description: "true"
+    report_to_root-channel: {}

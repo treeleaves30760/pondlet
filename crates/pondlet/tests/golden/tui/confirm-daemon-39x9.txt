@@ -1,0 +1,9 @@
+ pondlet  1:agents  2:team        20:00
+
+   ╭─┐stop the daemon?┌─────────────╮
+   │ The daemon (pid 4242) will     │
+   │ stop, and with it every agent: │
+   │ 13 running in 1 team.          │
+   │ … 2 more - a taller terminal…  │
+   ╰─┘yes└─┘no└─────────────────────╯
+

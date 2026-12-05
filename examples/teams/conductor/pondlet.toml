@@ -1,0 +1,57 @@
+# A team led by pondlet's built-in conductor: no agent CLI sits at the top.
+# The daemon itself runs the build workflow - posting the task, counting
+# rounds, ending it when the tests pass - and, while a run goes, asks the
+# brain (one stateless call to an agent CLI's one-shot mode) what to do with
+# a report no wire routes, or when the run stalls.
+#
+#   pondlet run build "make the parser tests pass"
+[workspace]
+root = "conductor"
+
+[[agent]]
+name = "conductor"
+conductor = { brain = ["claude", "-p"], timeout = "5m" }
+role_text = """
+Keep the build loop moving: the coder changes code, the tester checks it. When
+the tester finds a failure, send it back to the coder with what failed. Ask
+the user only when the task itself is unclear. Never write code yourself.
+"""
+
+[[agent]]
+name = "coder"
+run = ["codex"]
+listen = ["work"]
+role_text = """
+You are the coder. Tasks arrive on #work. Change the code; when a change is
+ready, say in your last message what you changed - it goes to the tester.
+"""
+
+[[agent]]
+name = "tester"
+run = ["claude"]
+can_send = ["green"]
+role_text = """
+You are the tester. Each change the coder finishes is typed in to you. Run the
+tests. If they pass, `pondlet send "#green" "<what passed>"` ends the run; if
+not, `pondlet report "<what failed, with the output>"`.
+"""
+
+[[channel]]
+name = "work"
+description = "Tasks for the coder"
+
+[[channel]]
+name = "green"
+description = "The tests pass: ends a build run"
+
+[[wire]]
+from = "coder"
+to = "tester"
+prompt = "Test this change:"
+
+[[workflow]]
+name = "build"
+enter = "#work"
+finish = "#green"
+max_rounds = 10
+timeout = "1h"

@@ -1,0 +1,24 @@
+# A flat team: no root, two peers, one channel and one wire.
+[workspace]
+name = "pair"
+
+[[agent]]
+name = "writer"
+run = ["claude"]
+role_text = "You write the first draft of whatever lands on #ideas."
+model = "anthropic/claude-sonnet-4-5"
+listen = ["ideas"]
+
+[[agent]]
+name = "editor"
+run = ["codex"]
+role_text = "You tighten the writer's drafts. Say \"done\" when a draft is ready."
+can_send = ["ideas"]
+
+[[channel]]
+name = "ideas"
+description = "Topics to write about"
+
+[[wire]]
+from = "writer"
+to = "editor"

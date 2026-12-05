@@ -1,0 +1,30 @@
+ pondlet  mods  │  ◆ 1 blocked  ● 1 working  ✓ 1 done  ○ 1 idle  ? 1 unknown  ✉ 2 waiting               20:00
+╭─┐agents 6┌──────────────────────────────┐up┌─┐down┌─╮╭─┐Git status 19:59┌────────────────────────┐refresh┌─╮
+│ name              state    age  last                ││ ✕ failed: exited with code 128: fatal: not a git    │
+│ ◆ review-team     blocked  5/6 up · …\review-team   ││ repository                                          │
+│   ○ lead          idle     42s                      ││ partial output before the failure                   │
+│▌  ├─ ● developer  working  42s  ✉2 it is working…   ││                                                     │
+│   │  └─ ✓ tester  done     42s  → developer         ││                                                     │
+│   ├─ ◆ reviewer   blocked  42s  which database…     ││                                                     │
+│   ├─ ? scout      unknown  42s                      ││                                                     │
+│   └─ - docs       stopped                           ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└─┘c #channel└─╯╰─────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer: it is working; mail waits until it says idle       L layout  ? help  q quit

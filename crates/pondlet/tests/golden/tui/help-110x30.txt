@@ -1,0 +1,30 @@
+ pondlet  1:agents  2:team  │  ◆ 1 blocked  ● 1 working  ✓ 1 done  ○ 1 idle  ? 1 unknown  ✉ 2 waiting   20:00
+╭─┐agents 6┌──────────────────────────────┐up┌─┐down┌─╮╭─┐lead ○ idle┌────────────────────────────┐⏎ attach┌─╮
+│ name              state    age  last                ││ state from osc, 42s ago · pid 4004                  │
+│ ◆ review-team     blocked  5/6 up · …\review-team   ││ > waiting for reports                               │
+│▌  ○ lead          idle     42s                      ││   2 agents working below me                         │
+│   ├─ ● developer  working  42s  ✉2 it is working…   ││                                                     │
+│   │  └─ ✓ tester                                                                                           │
+│   ├─ ◆ reviewer  ╭─┐keys · any key or click closes┌────────────────────────────────────╮                   │
+│   ├─ ? scout     │ ↑ ↓  j k  move, or scroll a box      ⏎  a attach (Ctrl-] returns)   │                   │
+│   └─ - docs      │ PgUp PgDn a page up / down           m    message the agent         │                   │
+│                  │ Home End  the top / the end (g G)    c    message a #channel        │                   │
+│                  │ tab       next box (shift-tab back)  s    stop / start the agent    │                   │
+│                  │ 1-9       switch tab                 x    remove the agent          │                   │
+│                  │ w         next panel in a box        u  d up / down the team        │                   │
+│                  │ v         inbox / reports            r  R start / stop a run        │                   │
+│                  │ L         next layout                b    append to the board       │                   │
+│                  │ q  Ctrl-C quit; agents keep running  S    start / stop the daemon   │                   │
+│                  │                                      i    write a starter team file │ ──────────────────╯
+│                  │                                      M    a mod's actions           │ ──────┐v reports┌─╮
+│                  │                                                                     │                   │
+│                  │ Every highlighted key in a border is a button too.                  │                   │
+│                  │ Destructive keys ask first; esc, n or q cancel.                     │                   │
+│                  ╰─┘esc close└─────────────────────────────────────────────────────────╯                   │
+│                                                                                                            │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└─┘c #channel└─╯╰─┘message└──────────────────────────────┘c #channel└─╯
+ ⏎ attach · m message · s stop · x remove                                            L layout  ? help  q quit

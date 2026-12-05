@@ -1,0 +1,16 @@
+# A pondlet mod: one panel, git status of the team's folder. It asks for no
+# permission: it never talks to the daemon, only reads what it was run for.
+id = "changes"
+name = "Changes in this folder"
+version = "1.0.0"
+description = "git status of the team's folder, beside the agents that are changing it"
+min_pondlet_version = "0.0.1"
+permissions = []
+
+[[panels]]
+id = "files"
+title = "Changes in this folder"
+command = { windows = ["cmd", "/d", "/c", ".\\changes.cmd"], unix = ["sh", "./changes.sh"] }
+render = "text"
+refresh = "interval:15"
+timeout = 20

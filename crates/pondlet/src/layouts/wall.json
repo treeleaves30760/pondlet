@@ -1,0 +1,49 @@
+{
+  "id": "wall",
+  "name": "Wall",
+  "description": "Four agents' screens at once (the first four of the selected team), and a tab to pick the team",
+  "tabs": [
+    {
+      "id": "wall",
+      "title": "wall",
+      "root": {
+        "type": "split",
+        "dir": "column",
+        "sizes": [50, 50],
+        "children": [
+          {
+            "type": "split",
+            "dir": "row",
+            "sizes": [50, 50],
+            "children": [
+              { "type": "pane", "panels": [{ "panel": "terminal", "params": { "agent": "@1" } }] },
+              { "type": "pane", "panels": [{ "panel": "terminal", "params": { "agent": "@2" } }] }
+            ]
+          },
+          {
+            "type": "split",
+            "dir": "row",
+            "sizes": [50, 50],
+            "children": [
+              { "type": "pane", "panels": [{ "panel": "terminal", "params": { "agent": "@3" } }] },
+              { "type": "pane", "panels": [{ "panel": "terminal", "params": { "agent": "@4" } }] }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick",
+      "title": "pick",
+      "root": {
+        "type": "split",
+        "dir": "row",
+        "sizes": [38, 62],
+        "children": [
+          { "type": "pane", "panels": [{ "panel": "tree" }] },
+          { "type": "pane", "panels": [{ "panel": "inbox" }, { "panel": "runs" }] }
+        ]
+      }
+    }
+  ]
+}

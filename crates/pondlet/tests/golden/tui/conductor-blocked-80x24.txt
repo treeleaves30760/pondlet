@@ -1,0 +1,24 @@
+ pondlet  runs  │  ✓ 1 done  ○ 1 idle  ◆ a run waits on you               20:00
+╭─┐agents 3┌───────────────────────────────────────────────────────┐up┌─┐down┌─╮
+│ name           state    age  last                                            │
+│ ○ build-loop   idle     3/3 up · C:\work\build-loop                          │
+│   ▸ conductor  conductor     its brain is ["claude", "-p"], asked on…        │
+│▌  ├─ ○ coder   idle     42s                                                  │
+│   └─ ✓ tester  done     42s  → conductor: 3 tests fail in parser.rs          │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└──────────────────────────┘c #channel└─╯
+╭─┐board · build-loop┌──────────────────────────────────────────────┐b append┌─╮
+│ the board is empty - b appends a line                                        │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─┐run-8c2kq4fz · build┌────────────────────────────────────┐run┌─┐R stop run┌─╮
+│ blocked · round 3 of 10 · 15m left                                           │
+│ task make the parser tests pass                                              │
+│ #work → #green                                                               │
+│ waiting on you: the conductor's brain gave no valid reply twice (no JSON…    │
+│ your next message (m to an agent, c to a channel) resumes it                 │
+│ log · 7 records                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─┐daemon log┌─┐w inbox┌───────────────────────────────────────────────────────╮
+│ 19:58:40 run-8c2kq4fz: the conductor asks you                                │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ◆ run-8c2kq4fz waits on you: the conductor's brain…   L layout  ? help  q quit

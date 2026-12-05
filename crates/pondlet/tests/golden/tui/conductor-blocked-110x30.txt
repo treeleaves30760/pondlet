@@ -1,0 +1,30 @@
+ pondlet  runs  │  ✓ 1 done  ○ 1 idle  ◆ a run waits on you           \\.\pipe\pondlet-0123456789abcdef 20:00
+╭─┐agents 3┌─────────────────┐up┌─┐down┌─╮╭─┐run-8c2kq4fz · build┌────────────────────────┐run┌─┐R stop run┌─╮
+│ name           state    age  last      ││ blocked · round 3 of 10 · 15m left                               │
+│ ○ build-loop   idle     3/3 up         ││ task make the parser tests pass                                  │
+│   ▸ conductor  conductor               ││ #work → #green                                                   │
+│▌  ├─ ○ coder   idle     42s            ││ waiting on you: the conductor's brain gave no valid reply twice… │
+│   └─ ✓ tester  done     42s            ││ your next message (m to an agent, c to a channel) resumes it     │
+│                                        ││ log · 7 records                                                  │
+│                                        ││ 19:45:00 started  build by user: make the parser tests pass      │
+│                                        ││ 19:58:30 reported tester: 3 tests fail in parser.rs              │
+│                                        ││ 19:58:31 brain    asked (call 4, report; 2048 bytes on stdin)    │
+│                                        ││ 19:58:35 brain    call 4 unusable after 4.0 s: no JSON object…   │
+│                                        ││ 19:58:35 brain    asked (call 4, again, report; 2300 bytes on…   │
+│                                        ││ 19:58:40 brain    call 4 unusable after 9.0 s: no JSON object…   │
+│                                        ││ 19:58:40 blocked  the conductor's brain gave no valid reply…     │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└─╯│                                                                  │
+╭─┐board · build-loop┌────────┐b append┌─╮│                                                                  │
+│ the board is empty - b appends a line  ││                                                                  │
+│                                        ││                                                                  │
+│                                        │╰──────────────────────────────────────────────────────────────────╯
+│                                        │╭─┐daemon log┌─┐w inbox┌───────────────────────────────────────────╮
+│                                        ││ 19:58:40 run-8c2kq4fz: the conductor asks you                    │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+╰────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
+ ◆ run-8c2kq4fz waits on you: the conductor's brain gave no valid reply twice (no…   L layout  ? help  q quit

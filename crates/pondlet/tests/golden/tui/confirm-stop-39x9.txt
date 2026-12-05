@@ -1,0 +1,9 @@
+ pondlet  1:agents  2:team        20:00
+
+   ╭─┐stop developer?┌──────────────╮
+   │ developer's terminal (pid      │
+   │ 4009) will be ended.           │
+   │ It stays in the team; s starts │
+   │ … 3 more - a taller terminal…  │
+   ╰─┘yes└─┘no└─────────────────────╯
+

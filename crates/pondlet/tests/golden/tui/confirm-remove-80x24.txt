@@ -1,0 +1,24 @@
+ pondlet  1:wall  2:pick  │  ◆ 1  ● 3  ✓ 1  ○ 7  ? 1  ✉ 3 waiting         20:00
+╭─┐lead ○ idle┌─────────────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from osc, 42s ago · pid 4004                                           │
+│ > waiting for reports                                                        │
+│   2 agents working below me                                                  │
+│                                                                              │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+╭─┐developer ● working┌─────────────────────────────────────────────┐⏎ attach┌─╮
+│ state                                                                        │
+│     t ╭─┐remove developer?┌──────────────────────────────────────────╮       │
+│   ● W │ developer will be stopped and removed from the running team. │       │
+╰─┘mess │ It stays in pondlet.toml: the next u (up) starts it again.   │ ──────╯
+╭─┐test │ The 2 messages waiting for it will be cancelled.             │ tach┌─╮
+│ state ╰─┘yes└─┘no└───────────────────────────────────────────────────╯       │
+│ 14 pa                                                                        │
+│                                                                              │
+│                                                                              │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+╭─┐reviewer ◆ blocked┌──────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from report, 42s ago · pid 4008                                        │
+│ ? which database should the migration target?                                │
+│   (postgres / sqlite)                                                        │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer…   ⏎ attach           L layout  ? help  q quit

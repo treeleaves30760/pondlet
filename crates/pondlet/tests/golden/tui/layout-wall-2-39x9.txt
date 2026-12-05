@@ -1,0 +1,9 @@
+ pondlet  1:wall  2:pick  │  ◆ 1  20:00
+╭─┐agents 6┌───────────────┐up┌─┐down┌─
+│ name              state    age  last
+╰─┘⏎ attach└─┘message└─┘stop└──────────
+╭─┐inbox · developer┌─┐w runs┌─────────
+│ ✉ 2 messages waiting · 1 unconfirme…
+│ waits: it is working; mail waits…
+│ 20s user (undelivered) also bump…
+╰─┘message└────┘↓ 2 more└─┘c #channel└─

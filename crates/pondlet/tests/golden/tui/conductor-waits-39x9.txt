@@ -1,0 +1,9 @@
+ pondlet  1:agents  2:team        20:00
+╭─┐agents 3┌───────────────┐up┌─┐down┌─
+│ name           state    age  last
+│ ○ build-loop   idle     3/3 up
+│▌  ▸ conductor  conductor
+│   ├─ ○ coder   idle     42s
+│   └─ ✓ tester  done     42s
+│
+╰─┘message└─┘x remove└────┘c #channel└─

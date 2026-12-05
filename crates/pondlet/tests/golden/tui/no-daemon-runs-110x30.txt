@@ -1,0 +1,30 @@
+ pondlet  runs  │  daemon not running                                 \\.\pipe\pondlet-0123456789abcdef 20:00
+╭─┐agents┌───────────────────────────────╮╭─┐runs┌───────────────────────────────────────────────────────────╮
+│ the daemon is not running              ││ nothing to show while the daemon is down                         │
+│ S starts it                            ││                                                                  │
+│                                        ││                                                                  │
+│ then u starts review-team              ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+╰────────────────────────────────────────╯│                                                                  │
+╭─┐board┌────────────────────────────────╮│                                                                  │
+│ nothing to show while the daemon is…   ││                                                                  │
+│                                        ││                                                                  │
+│                                        │╰──────────────────────────────────────────────────────────────────╯
+│                                        │╭─┐daemon log┌─┐w inbox┌───────────────────────────────────────────╮
+│                                        ││ 19:58:00 ws-7qk2m9xb/developer: started (pid 4009)               │
+│                                        ││ 19:58:01 ws-7qk2m9xb/developer: osc idle                         │
+│                                        ││ 19:59:12 refused ws-7qk2m9xb/scout by the privilege rule…        │
+│                                        ││ 19:59:40 run-4hx81mzq: round 2                                   │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+╰────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
+ S start the daemon                                                                  L layout  ? help  q quit

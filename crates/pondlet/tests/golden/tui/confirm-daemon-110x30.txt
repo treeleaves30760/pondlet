@@ -1,0 +1,30 @@
+ pondlet  1:agents  2:team  │  ◆ 1 blocked  ● 3 working  ✓ 1 done  ○ 7 idle  ? 1 unknown  ✉ 3 waiting   20:00
+╭─┐agents 14┌─────────────────────────────┐up┌─┐down┌─╮╭─┐developer ● working┌────────────────────┐⏎ attach┌─╮
+│ name              state    age  last                ││ state from osc, 42s ago · pid 4009 · ✉ 2 waiting    │
+│ ◆ review-team     blocked  13/14 up · …\review-team ││ > fix the failing test in parser.rs                 │
+│   ○ lead          idle     42s                      ││                                                     │
+│▌  ├─ ● developer  working  42s  ✉2 it is working…   ││   Reading crates/parser/src/lib.rs                  │
+│   │  └─ ✓ tester  done     42s  → developer         ││   Running cargo test -p parser                      │
+│   ├─ ◆ reviewer   blocked  42s  which database…     ││     test parse_empty ... ok                         │
+│   ├─ ? scout      unknown  42s                      ││     test parse_nested ... FAILED                    │
+│   ├─ - docs       stopped                           ││   ● Working (12s · esc to interrupt)                │
+│   ├─ ○ worker-01  idle     42s                      ││                                                     │
+│   ├─ ○ worker-02  idle     42s                      ││                                                     │
+│   ├─ ● wor                                                                                                 │
+│   ├─ ○ wor ╭─┐stop the daemon?┌──────────────────────────────────────────────────────────────╮             │
+│   ├─ ○ wor │ The daemon (pid 4242) will stop, and with it every agent: 13 running in 1 team. │             │
+│   ├─ ● wor │ Mail and run logs are kept; S starts it again.                                  │             │
+│   ├─ ○ wor ╰─┘yes└─┘no└──────────────────────────────────────────────────────────────────────╯             │
+│   └─ ○ wor                                                                                     ────────────╯
+│                                                     │╭─┐inbox · developer┌─┐w board┌───────────┐v reports┌─╮
+│                                                     ││ ✉ 2 messages waiting · 1 unconfirmed (typed…        │
+│                                                     ││ waits: it is working; mail waits until it says idle │
+│                                                     ││ 20s user (undelivered) also bump the version        │
+│                                                     ││  1m #review · reviewer (unconfirmed) a \x1b[31mred… │
+│                                                     ││  5m lead (delivered) fix the failing test in…       │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└─┘c #channel└─╯╰─┘message└──────────────────────────────┘c #channel└─╯
+ ✉ 2 messages wait for developer: it is working; mail waits until it says idle       L layout  ? help  q quit

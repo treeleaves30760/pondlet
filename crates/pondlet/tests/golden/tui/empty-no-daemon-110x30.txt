@@ -1,0 +1,30 @@
+ pondlet  1:agents  2:team  │  daemon not running                     \\.\pipe\pondlet-0123456789abcdef 20:00
+╭─┐agents┌────────────────────────────────────────────╮╭─┐terminal┌──────────────────────────────────────────╮
+│ the daemon is not running                           ││ nothing to show while the daemon is down            │
+│ S starts it                                         ││                                                     │
+│                                                     ││                                                     │
+│ then u starts review-team                           ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     │╰─────────────────────────────────────────────────────╯
+│                                                     │╭─┐inbox┌─┐w board┌───────────────────────────────────╮
+│                                                     ││ nothing to show while the daemon is down            │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+ S start the daemon                                                                  L layout  ? help  q quit

@@ -1,0 +1,14 @@
+name: build-loop
+version: "0.1.0"
+description: "Graduated from the pondlet team 'build-loop'"
+creatures:
+  - name: coder
+    path: creatures/coder
+    description: "pondlet agent 'coder'"
+  - name: tester
+    path: creatures/tester
+    description: "pondlet agent 'tester'"
+terrariums:
+  - name: build-loop
+    path: terrariums/build-loop
+    description: "The pondlet team 'build-loop'"

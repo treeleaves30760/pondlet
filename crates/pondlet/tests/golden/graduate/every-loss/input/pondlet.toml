@@ -1,0 +1,85 @@
+# Every lossy row of design section 8 at once, and YAML quoting edge cases.
+[workspace]
+name = "Every Loss: 審查"
+root = "top"
+max_agents = 4
+
+[[agent]]
+name = "top"
+run = ["claude", "--dangerously-skip-permissions"]
+role_text = "Run the team."
+listen = ["yes"]
+
+[[agent]]
+name = "mid"
+run = ["codex"]
+hooks = "none"
+role = "roles/mid.md"
+privileged = true
+cwd = "services/api"
+listen = ["leaf"]
+can_send = ["yes", "123"]
+
+[[agent]]
+name = "leaf"
+launcher = "some-launcher"
+launch = { agent = "codex" }
+parent = "mid"
+role_text = "Fix what you are told. Say: \"done\" - then stop.\nSecond line."
+listen = ["123"]
+can_send = ["leaf", "report_to_root"]
+
+[[agent.mcp]]
+name = "docs"
+transport = "stdio"
+command = "npx"
+args = ["-y", "@scope/docs-mcp", "--root", "${HOME}"]
+env = { TOKEN = "${DOCS_TOKEN}", MODE = "on" }
+
+[[agent.mcp]]
+name = "search"
+transport = "http"
+url = "http://localhost:7000/mcp"
+
+[[agent]]
+name = "loner"
+run = ["opencode"]
+can_send = ["report_to_root"]
+
+[[channel]]
+name = "leaf"
+description = "Work for: the leaf # not a comment"
+
+[[channel]]
+name = "yes"
+
+[[channel]]
+name = "123"
+description = "true"
+
+[[channel]]
+name = "report_to_root"
+
+[[wire]]
+from = "mid"
+to = "root"
+with_content = false
+prompt = "mid finished a turn {see below}"
+
+[[wire]]
+from = "leaf"
+to = "mid"
+prompt = "Leaf says:"
+
+[[workflow]]
+name = "fix"
+enter = "#leaf"
+finish = "#yes"
+max_rounds = 6
+timeout = "1h30m"
+
+[[workflow]]
+name = "triage"
+enter = "#123"
+finish = "#yes"
+timeout = "500ms"

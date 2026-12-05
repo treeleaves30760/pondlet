@@ -1,0 +1,28 @@
+{
+  "id": "pair",
+  "name": "Pair",
+  "description": "The top agent's terminal beside the selected agent's, the tree below: watch a lead hand out work and a worker do it",
+  "tabs": [
+    {
+      "id": "pair",
+      "title": "pair",
+      "root": {
+        "type": "split",
+        "dir": "column",
+        "sizes": [72, 28],
+        "children": [
+          {
+            "type": "split",
+            "dir": "row",
+            "sizes": [50, 50],
+            "children": [
+              { "type": "pane", "panels": [{ "panel": "terminal", "params": { "agent": "@root" } }] },
+              { "type": "pane", "panels": [{ "panel": "terminal", "params": { "agent": "@selected" } }] }
+            ]
+          },
+          { "type": "pane", "panels": [{ "panel": "tree" }] }
+        ]
+      }
+    }
+  ]
+}

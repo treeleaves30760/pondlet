@@ -1,0 +1,24 @@
+ pondlet  1:agents  2:team  │  ◆ 1  ● 3  ✓ 1  ○ 7  ? 1  ✉ 3 waiting       20:00
+╭─┐agents 14┌──────────────────────────────────────────┐↑ 10 more┌─┐up┌─┐down┌─╮
+│ name              state    age  last                                         │
+│   ├─ ○ worker-04  idle     42s                                               │
+│   ├─ ○ worker-05  idle     42s  ✉1 it is working; mail waits until it says…  │
+│   ├─ ● worker-06  working  42s                                               │
+│   ├─ ○ worker-07  idle     42s                                               │
+│▌  └─ ○ worker-08  idle     42s                                               │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└──────────────────────────┘c #channel└─╯
+╭─┐worker-08 ○ idle┌────────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from osc, 42s ago · pid 4009                                           │
+│ (connecting to its screen)                                                   │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+╭─┐inbox · worker-08┌─┐w board┌────────────────────────────────────┐v reports┌─╮
+│ no mail waiting · 0 in all                                                   │
+│ no messages - m sends one                                                    │
+│                                                                              │
+╰─┘message└───────────────────────────────────────────────────────┘c #channel└─╯
+ ⏎ attach · m message · s stop · x remove              L layout  ? help  q quit

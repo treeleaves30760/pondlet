@@ -1,0 +1,30 @@
+ pondlet  1:agents  2:team  │  no agent running                       \\.\pipe\pondlet-0123456789abcdef 20:00
+╭─┐agents 0┌─────────────────────────────────────┐up┌─╮╭─┐terminal┌──────────────────────────────────────────╮
+│ name           state    age  last                   ││ no agent selected - ↑ ↓ selects one                 │
+│▌- review-team  empty    0/0 up · …\work\review-team ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     │╰─────────────────────────────────────────────────────╯
+│                                                     │╭─┐inbox · review-team┌─┐w board┌─────────┐v reports┌─╮
+│                                                     ││ no agents in this team                              │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+ review-team   u up · b board                                                        L layout  ? help  q quit

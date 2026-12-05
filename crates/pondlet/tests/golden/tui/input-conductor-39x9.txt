@@ -1,0 +1,9 @@
+ pondlet  1:agents  2:team        20:00
+╭─┐agents 3┌───────────────┐up┌─┐down┌─
+
+  ╭─┐message to conductor's brain┌───╮
+  │ > lite; keep postgres for later█ │
+  │ the conductor's brain reads it…  │
+  ╰─┘⏎ send└─┘esc cancel└────────────╯
+
+╰─┘message└─┘x remove└────┘c #channel└─

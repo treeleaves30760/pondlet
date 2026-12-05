@@ -1,0 +1,60 @@
+# A small hierarchy: a lead, an architect who runs a coder and a tester below
+# it, and a writer for the docs. Control flows down (the architect may add,
+# stop and message the agents below it, nobody else's); reports flow up. Two
+# wires make the inner loop deterministic: the coder's turns go to the tester,
+# the tester's to the architect.
+[workspace]
+root = "lead"
+max_agents = 6
+
+[[agent]]
+name = "lead"
+run = ["claude"]
+role_text = """
+You lead. Split the user's goal into a design-and-build part for the architect
+and a documentation part for the writer; send each one task with
+`pondlet send <agent> "<task>"`. Reports arrive in your prompt. Keep the
+board (`pondlet board append`) as the team's checklist.
+"""
+
+[[agent]]
+name = "architect"
+run = ["claude"]
+parent = "lead"
+privileged = true
+role_text = """
+You own the design and the agents below you (coder, tester). Give the coder
+one change at a time with `pondlet send coder "<change>"`; the tester's
+findings come to you. When the part is done, `pondlet report "<outcome>"`.
+"""
+
+[[agent]]
+name = "coder"
+run = ["codex"]
+parent = "architect"
+role_text = "You make the change you are given. End your turn by saying what you changed."
+
+[[agent]]
+name = "tester"
+run = ["gemini"]
+parent = "architect"
+role_text = "Each change the coder finishes is typed in to you. Run the tests; say what passed and what failed."
+
+[[agent]]
+name = "writer"
+run = ["codex"]
+parent = "lead"
+role_text = """
+You write the documentation for what the team builds. When a page is ready,
+`pondlet report "<the page, and what it covers>"`.
+"""
+
+[[wire]]
+from = "coder"
+to = "tester"
+prompt = "Test this change:"
+
+[[wire]]
+from = "tester"
+to = "architect"
+prompt = "Test results:"

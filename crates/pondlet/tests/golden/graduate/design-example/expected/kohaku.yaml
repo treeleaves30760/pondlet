@@ -1,0 +1,14 @@
+name: review-team
+version: "0.1.0"
+description: "Graduated from the pondlet team 'review-team'"
+creatures:
+  - name: developer
+    path: creatures/developer
+    description: "pondlet agent 'developer'"
+  - name: reviewer
+    path: creatures/reviewer
+    description: "pondlet agent 'reviewer'"
+terrariums:
+  - name: review-team
+    path: terrariums/review-team
+    description: "The pondlet team 'review-team'"

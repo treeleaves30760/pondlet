@@ -1,0 +1,40 @@
+terrarium:
+  name: review-team
+  max_creatures: 8
+  root:
+    system_prompt_file: prompts/root.md
+    model: claude-opus-5-5
+    provider: anthropic
+    termination:
+      max_turns: 6
+      max_duration: 2700
+  creatures:
+    - name: developer
+      base_config: "../../creatures/developer"
+      output_wiring:
+        - to: reviewer
+          with_content: true
+          prompt: "[output-wire from {source}] Review this change:\n\n{content}"
+      channels:
+        listen:
+          - tasks
+          - feedback
+        can_send:
+          - review
+    - name: reviewer
+      base_config: "../../creatures/reviewer"
+      output_wiring:
+        - to: root
+          with_content: true
+      channels:
+        listen:
+          - review
+        can_send:
+          - feedback
+          - approved
+  channels:
+    tasks:
+      description: Incoming coding tasks
+    review: {}
+    feedback: {}
+    approved: {}

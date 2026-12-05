@@ -1,0 +1,42 @@
+# The built-in top agent (a conductor with a brain) running one workflow.
+[workspace]
+name = "build-loop"
+root = "conductor"
+
+[[agent]]
+name = "conductor"
+conductor = { brain = ["claude", "-p"], timeout = "5m" }
+role_text = "Keep the loop moving; never write code yourself."
+
+[[agent]]
+name = "coder"
+run = ["codex"]
+role_text = "You implement the task you are given."
+model = "openai/gpt-5.4"
+listen = ["work"]
+
+[[agent]]
+name = "tester"
+run = ["opencode"]
+role = "roles/tester.md"
+can_send = ["green"]
+
+[[channel]]
+name = "work"
+description = "Tasks for the coder"
+
+[[channel]]
+name = "green"
+description = "The tests pass"
+
+[[wire]]
+from = "coder"
+to = "tester"
+prompt = "Test this change:"
+
+[[workflow]]
+name = "build"
+enter = "#work"
+finish = "#green"
+max_rounds = 10
+timeout = "30m"

@@ -1,0 +1,121 @@
+[package]
+name = "pondlet"
+description = "The small terrarium for the coding agents you already have."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pondlet"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pondlet"
+path = "src/main.rs"
+
+[dependencies]
+pondlet-core.workspace = true
+pondlet-term.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Display width of table cells, so CJK and emoji stay aligned (design 6.5).
+unicode-width.workspace = true
+# *(step 9)* Reading a launcher's `launch` table (the core hands it over as
+# TOML) and writing Codex's `-c key=value` overrides as TOML values.
+toml.workspace = true
+
+# The IPC endpoint (a Unix socket: owner checks), raw mode for `attach`, the
+# daemon's signal handling and detaching from the terminal.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# The IPC endpoint (a named pipe restricted to the current user), the
+# credential's randomness, raw console mode for `attach`, and detaching the
+# daemon from the caller's handles.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    # Local time for what a person reads (step 5).
+    "Win32_System_Time",
+    # A mod's output in the system's code page (step 6, mods).
+    "Win32_Globalization",
+] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+# Job-object accounting: counting every process a command started.
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+] }
+
+# These re-run their own executable as the stub agent, so they need their
+# own `main` (see `tests/support/stub.rs`).
+[[test]]
+name = "e2e"
+harness = false
+
+[[test]]
+name = "bench"
+harness = false
+
+[[test]]
+name = "serve"
+harness = false
+
+[[test]]
+name = "topology"
+harness = false
+
+[[test]]
+name = "conductor"
+harness = false
+
+[[test]]
+name = "tui"
+harness = false
+
+# *(step 9)* Re-runs itself as each tool's hook runner, and as alc.
+[[test]]
+name = "hooks"
+harness = false
+
+# *(step 6, mods)* Re-runs itself as a mod's commands and as the stub agent.
+[[test]]
+name = "mods"
+harness = false
+
+[[test]]
+name = "page"
+harness = false
+
+# Races and limits of the daemon found by review: re-runs itself as the stub
+# agent and the stub brain.
+[[test]]
+name = "daemon"
+harness = false
+
+# *(step 10)* The repository's examples: re-runs itself as a mod's commands
+# (the permission probe) and as the stub agent.
+[[test]]
+name = "examples"
+harness = false
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+ pondlet  pair  │  ◆ 1  ● 1  ✓ 1  ○ 1  ? 1  ✉ 2 waiting                   20:00
+╭─┐lead ○ idle┌─────────────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from osc, 42s ago · pid 4004                                           │
+│ > waiting for reports                                                        │
+│   2 agents working below me                                                  │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+╭─┐developer ● working┌─────────────────────────────────────────────┐⏎ attach┌─╮
+│ state from osc, 42s ago · pid 4009 · ✉ 2 waiting                             │
+│   Running cargo test -p parser                                               │
+│     test parse_empty ... ok                                                  │
+│     test parse_nested ... FAILED                                             │
+│   ● Working (12s · esc to interrupt)                                         │
+╰─┘message└────────────────────────────────────────────────────────────────────╯
+╭─┐agents 6┌───────────────────────────────────────────────────────┐up┌─┐down┌─╮
+│ name              state    age  last                                         │
+│ ◆ review-team     blocked  5/6 up · C:\work\review-team                      │
+│   ○ lead          idle     42s                                               │
+│▌  ├─ ● developer  working  42s  ✉2 it is working; mail waits until it says…  │
+│   │  └─ ✓ tester  done     42s  → developer: - 14 tests pass; parser.rs…     │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└───────────────┘↓ 3 more└─┘c #channel└─╯
+ ✉ 2 messages wait for developer…   ⏎ attach           L layout  ? help  q quit

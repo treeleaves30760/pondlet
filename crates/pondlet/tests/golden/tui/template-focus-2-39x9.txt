@@ -1,0 +1,9 @@
+ pondlet  1:focus  2:full  │  ◆ 1 20:00
+╭─┐developer ● working┌─────┐⏎ attach┌─
+│ state from osc, 42s ago · pid 4009 …
+│   Reading crates/parser/src/lib.rs
+│   Running cargo test -p parser
+│     test parse_empty ... ok
+│     test parse_nested ... FAILED
+│   ● Working (12s · esc to interrupt)
+╰─┘message└────────────────────────────

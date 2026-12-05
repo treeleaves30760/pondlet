@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "The page's modules, as Node reads them for `node --test crates/pondlet/web/*.test.js`. Not served; no dependencies; no build step."
+}

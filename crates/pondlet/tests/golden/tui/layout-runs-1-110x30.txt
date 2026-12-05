@@ -1,0 +1,30 @@
+ pondlet  runs  │  ◆ 1 blocked  ● 1 working  ✓ 1 done  ○ 1 idle  ? 1 unknown  ✉ 2 waiting               20:00
+╭─┐agents 6┌─────────────────┐up┌─┐down┌─╮╭─┐run-4hx81mzq · review┌───────────────────────┐run┌─┐R stop run┌─╮
+│ name              state    age  last   ││ running · round 2 of 6 · 35m left · with developer               │
+│ ◆ review-team     blocked  5/6 up      ││ task fix the flaky test in parser.rs                             │
+│   ○ lead          idle     42s         ││ #tasks → #approved                                               │
+│▌  ├─ ● developer  working  42s  ✉2     ││ mail waiting for developer                                       │
+│   │  └─ ✓ tester  done     42s         ││ log · 6 records                                                  │
+│   ├─ ◆ reviewer   blocked  42s         ││ 19:50:00 started  review by user: fix the flaky test in…         │
+│   ├─ ? scout      unknown  42s         ││ 19:50:01 posted   user → #tasks: fix the flaky test in parser.rs │
+│   └─ - docs       stopped              ││ 19:50:10 typed    into developer (from user)                     │
+│                                        ││ 19:55:00 reported tester: - 14 tests pass; parser.rs covered     │
+│                                        ││ 19:55:01 wire     developer → reviewer fired                     │
+│                                        ││ 19:58:00 round    2                                              │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└─╯│                                                                  │
+╭─┐board · review-team┌───────┐b append┌─╮│                                                                  │
+│ # Goal: ship the parser                ││                                                                  │
+│ - [x] failing test found               ││                                                                  │
+│ - [ ] fix reviewed                     │╰──────────────────────────────────────────────────────────────────╯
+│ - blocked: which database?             │╭─┐daemon log┌─┐w inbox┌───────────────────────────────────────────╮
+│                                        ││ 19:58:00 ws-7qk2m9xb/developer: started (pid 4009)               │
+│                                        ││ 19:58:01 ws-7qk2m9xb/developer: osc idle                         │
+│                                        ││ 19:59:12 refused ws-7qk2m9xb/scout by the privilege rule…        │
+│                                        ││ 19:59:40 run-4hx81mzq: round 2                                   │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+│                                        ││                                                                  │
+╰────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer: it is working; mail waits until it says idle       L layout  ? help  q quit

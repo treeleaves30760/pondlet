@@ -1,0 +1,30 @@
+ pondlet  1:agents  2:team  │  no agent running                       \\.\pipe\pondlet-0123456789abcdef 20:00
+╭─┐agents 0┌──────────────────────────────────────────╮╭─┐terminal┌──────────────────────────────────────────╮
+│ no team is up here                                  ││ no agent selected - ↑ ↓ selects one                 │
+│ i writes a starter pondlet.toml in                  ││                                                     │
+│ C:\work\scratch                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     │╰─────────────────────────────────────────────────────╯
+│                                                     │╭─┐inbox┌─┐w board┌───────────────────────────────────╮
+│                                                     ││ no team selected - its mail shows here              │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+ no team here   i write a starter pondlet.toml                                       L layout  ? help  q quit

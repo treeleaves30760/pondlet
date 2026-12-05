@@ -1,0 +1,9 @@
+ pondlet  1:agents  2:team        20:00
+╭─┐agents┌─────────────────────────────
+│ the daemon is not running
+│ S starts it
+│
+│ then u starts review-team
+│
+│
+╰──────────────────────────────────────

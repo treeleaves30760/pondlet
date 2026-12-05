@@ -1,0 +1,9 @@
+name: reviewer
+system_prompt_file: system.md
+mcp_servers:
+  - name: docs
+    transport: stdio
+    command: npx
+    args:
+      - "-y"
+      - some-mcp

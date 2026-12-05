@@ -1,0 +1,24 @@
+ pondlet  runs  │  ◆ 1  ● 1  ✓ 1  ○ 1  ? 1  ✉ 2 waiting                   20:00
+╭─┐agents 6┌───────────────────────────────────────────────────────┐up┌─┐down┌─╮
+│ name              state    age  last                                         │
+
+    ╭─┐keys · any key or click closes┌────────────────────────────────────╮
+    │ ↑ ↓  j k  move, or scroll a box      ⏎  a attach (Ctrl-] returns)   │
+    │ PgUp PgDn a page up / down           m    message the agent         │
+    │ Home End  the top / the end (g G)    c    message a #channel        │
+    │ tab       next box (shift-tab back)  s    stop / start the agent    │
+    │ 1-9       switch tab                 x    remove the agent          │
+    │ w         next panel in a box        u  d up / down the team        │
+    │ v         inbox / reports            r  R start / stop a run        │
+    │ L         next layout                b    append to the board       │
+    │ q  Ctrl-C quit; agents keep running  S    start / stop the daemon   │
+    │                                      i    write a starter team file │
+    │                                      M    a mod's actions           │
+    │                                                                     │
+    │ Every highlighted key in a border is a button too.                  │
+    │ Destructive keys ask first; esc, n or q cancel.                     │
+    ╰─┘esc close└─────────────────────────────────────────────────────────╯
+
+│ 19:59:40 run-4hx81mzq: round 2                                               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer…   ⏎ attach           L layout  ? help  q quit

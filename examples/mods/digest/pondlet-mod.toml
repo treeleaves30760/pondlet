@@ -1,0 +1,17 @@
+# A pondlet mod: one panel with the whole team at once - every agent's state,
+# mail and last word, then every report handed up. It reads the team, so it
+# asks for `read` and nothing else.
+id = "digest"
+name = "Team digest"
+version = "1.0.0"
+description = "The whole team in one scroll: every agent's state, mail and last word, then every report"
+min_pondlet_version = "0.0.1"
+permissions = ["read"]
+
+[[panels]]
+id = "team"
+title = "The team at a glance"
+command = { windows = ["cmd", "/d", "/c", ".\\digest.cmd"], unix = ["sh", "./digest.sh"] }
+render = "text"
+refresh = "interval:30"
+timeout = 20

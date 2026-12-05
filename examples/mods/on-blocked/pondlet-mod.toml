@@ -1,0 +1,16 @@
+# A pondlet mod: one event hook - when an agent is blocked, its question goes
+# on the team's board as a checkbox for you. It writes the board
+# (`board:write`), and it reads the agent's question, which an event hands
+# only to a mod that holds `read`; nothing else. Like every event hook it is
+# off at install: `pondlet mod events on-blocked on` turns it on.
+id = "on-blocked"
+name = "Blocked, on the board"
+version = "1.0.0"
+description = "When an agent is blocked, its question goes on the board as a checkbox"
+min_pondlet_version = "0.0.1"
+permissions = ["read", "board:write"]
+
+[[events]]
+on = "agent.blocked"
+command = { windows = ["cmd", "/d", "/c", ".\\on-blocked.cmd"], unix = ["sh", "./on-blocked.sh"] }
+timeout = 20

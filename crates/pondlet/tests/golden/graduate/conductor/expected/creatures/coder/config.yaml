@@ -1,0 +1,4 @@
+name: coder
+model: gpt-5.4
+provider: openai
+system_prompt_file: system.md

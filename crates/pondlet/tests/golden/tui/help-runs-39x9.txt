@@ -1,0 +1,9 @@
+ pondlet  runs  │  ◆ 1  ● 1  ✓ 1  20:00
+
+  ╭─┐keys · any key or click closes┌─╮
+  │ ↑ ↓  j k  move, or scroll a box  │
+  │ PgUp PgDn a page up / down       │
+  │ Home End  the top / the end (g…  │
+  │ … 20 more - a taller terminal…   │
+  ╰─┘esc close└──────────────────────╯
+

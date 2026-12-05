@@ -1,0 +1,30 @@
+ pondlet  dashboard  │  ◆ 1 blocked  ● 1 working  ✓ 1 done  ○ 1 idle  ? 1 unknown  ✉ 2 waiting          20:00
+╭─┐agents 6┌──────────────────────────────┐up┌─┐down┌─╮╭─┐The team at a glance┌──────────────────────────────╮
+│ name              state    age  last                ││ ✕ not run: no mod 'digest' is installed             │
+│ ◆ review-team     blocked  5/6 up · …\review-team   ││                                                     │
+│   ○ lead          idle     42s                      ││ a layout names this panel (digest/team); `pondlet   │
+│▌  ├─ ● developer  working  42s  ✉2 it is working…   ││ mod install <folder | owner/repo>` installs its mod │
+│   │  └─ ✓ tester  done     42s  → developer         ││ and it shows here                                   │
+│   ├─ ◆ reviewer   blocked  42s  which database…     ││                                                     │
+│   ├─ ? scout      unknown  42s                      ││                                                     │
+│   └─ - docs       stopped                           ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     │╰─────────────────────────────────────────────────────╯
+│                                                     │╭─┐Changes in this folder┌────────────────────────────╮
+│                                                     ││ ✕ not run: no mod 'changes' is installed            │
+│                                                     ││                                                     │
+│                                                     ││ a layout names this panel (changes/files); `pondlet │
+│                                                     ││ mod install <folder | owner/repo>` installs its mod │
+│                                                     ││ and it shows here                                   │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─┘⏎ attach└─┘message└─┘stop└─┘x remove└─┘c #channel└─╯╰─────────────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer: it is working; mail waits until it says idle       L layout  ? help  q quit

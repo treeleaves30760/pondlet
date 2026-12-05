@@ -1,0 +1,9 @@
+ pondlet  1:agents  2:team        20:00
+╭─┐agents┌─────────────────────────────
+│ lost the daemon:
+│ the connection closed
+│ S starts it again
+│
+│
+│
+╰──────────────────────────────────────

@@ -1,0 +1,30 @@
+ pondlet  1:agents  2:team  │  ◆ 1 blocked  ● 1 working  ✓ 1 done  ○ 1 idle  ? 1 unknown  ✉ 2 waiting   20:00
+╭─┐run-4hx81mzq · review┌────────────────┐run┌─┐R stop run┌─╮╭─┐board · review-team┌──────────────┐b append┌─╮
+│ running · round 2 of 6 · 35m left · with developer        ││ # Goal: ship the parser                       │
+│ task fix the flaky test in parser.rs                      ││ - [x] failing test found                      │
+│ #tasks → #approved                                        ││ - [ ] fix reviewed                            │
+│ mail waiting for developer                                ││ - blocked: which database?                    │
+│ log · 6 records                                           ││                                               │
+│ 19:50:00 started  review by user: fix the flaky test in…  ││                                               │
+│ 19:50:01 posted   user → #tasks: fix the flaky test in…   ││                                               │
+│ 19:50:10 typed    into developer (from user)              ││                                               │
+│ 19:55:00 reported tester: - 14 tests pass; parser.rs…     ││                                               │
+│ 19:55:01 wire     developer → reviewer fired              ││                                               │
+│ 19:58:00 round    2                                       ││                                               │
+│                                                           ││                                               │
+│                                                           │╰───────────────────────────────────────────────╯
+│                                                           │╭─┐daemon log┌──────────────────────────────────╮
+│                                                           ││ 19:58:00 ws-7qk2m9xb/developer: started (pid… │
+│                                                           ││ 19:58:01 ws-7qk2m9xb/developer: osc idle      │
+│                                                           ││ 19:59:12 refused ws-7qk2m9xb/scout by the…    │
+│                                                           ││ 19:59:40 run-4hx81mzq: round 2                │
+│                                                           ││                                               │
+│                                                           ││                                               │
+│                                                           ││                                               │
+│                                                           ││                                               │
+│                                                           ││                                               │
+│                                                           ││                                               │
+│                                                           ││                                               │
+│                                                           ││                                               │
+╰───────────────────────────────────────────────────────────╯╰───────────────────────────────────────────────╯
+ ✉ 2 messages wait for developer: it is working; mail waits until it says idle       L layout  ? help  q quit

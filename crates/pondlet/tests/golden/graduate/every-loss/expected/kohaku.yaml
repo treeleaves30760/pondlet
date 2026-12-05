@@ -1,0 +1,17 @@
+name: every-loss
+version: "0.1.0"
+description: "Graduated from the pondlet team 'Every Loss: 審查'"
+creatures:
+  - name: mid
+    path: creatures/mid
+    description: "pondlet agent 'mid'"
+  - name: leaf
+    path: creatures/leaf
+    description: "pondlet agent 'leaf'"
+  - name: loner
+    path: creatures/loner
+    description: "pondlet agent 'loner'"
+terrariums:
+  - name: every-loss
+    path: terrariums/every-loss
+    description: "The pondlet team 'Every Loss: 審查'"

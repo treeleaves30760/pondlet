@@ -1,0 +1,30 @@
+ pondlet  1:agents  2:team  │  lost the daemon                        \\.\pipe\pondlet-0123456789abcdef 20:00
+╭─┐agents┌────────────────────────────────────────────╮╭─┐terminal┌──────────────────────────────────────────╮
+│ lost the daemon:                                    ││ nothing to show while the daemon is down            │
+│ the connection closed                               ││                                                     │
+│ S starts it again                                   ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     │╰─────────────────────────────────────────────────────╯
+│                                                     │╭─┐inbox┌─┐w board┌───────────────────────────────────╮
+│                                                     ││ nothing to show while the daemon is down            │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+│                                                     ││                                                     │
+╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+ lost the daemon (the connection closed)   S start it again                          L layout  ? help  q quit

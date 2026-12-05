@@ -1,0 +1,59 @@
+[workspace]
+name = "review-team"              # optional; default: folder name
+root = "lead"                     # optional: the top agent. A team may be flat.
+max_agents = 8                    # optional cap on agents added at run time; 0 = no cap
+
+[[agent]]
+name = "lead"                     # ^[a-z0-9][a-z0-9_-]{0,31}$
+run = ["claude"]                  # exact argv; no shell
+role = "roles/lead.md"            # standing role; a path, or inline `role_text`
+model = "anthropic/claude-opus-5-5"   # optional provider-neutral hint
+
+[[agent]]
+name = "developer"
+launcher = "alc"                  # optional; default "raw"
+launch = { agent = "codex", provider = "openai" }
+parent = "lead"                   # hierarchy; default: the root, when there is one
+privileged = false                # true lets this agent manage its own subtree
+listen = ["tasks", "feedback"]
+can_send = ["review"]
+cwd = "."                         # must stay inside the workspace
+
+[[agent]]
+name = "reviewer"
+run = ["codex"]
+parent = "lead"
+listen = ["review"]
+can_send = ["feedback", "approved"]
+
+[[channel]]
+name = "tasks"                    # every listener gets every message, as in KohakuTerrarium
+description = "Incoming coding tasks"
+
+[[channel]]
+name = "review"
+
+[[channel]]
+name = "feedback"
+
+[[channel]]
+name = "approved"
+
+[[wire]]
+from = "developer"                # when developer finishes a turn …
+to = "reviewer"                   # … what it said goes to this agent (or "root")
+with_content = true               # optional, default true: carry the turn's final message
+prompt = "Review this change:"    # optional text put in front of it
+
+[[workflow]]
+name = "review"
+enter = "#tasks"                  # where `pondlet run review "<task>"` puts the task
+finish = "#approved"              # the run is finished when something arrives here
+max_rounds = 6                    # optional limits
+timeout = "45m"
+
+[[agent.mcp]]                     # optional; KohakuTerrarium's field shape
+name = "docs"
+transport = "stdio"
+command = "npx"
+args = ["-y", "some-mcp"]

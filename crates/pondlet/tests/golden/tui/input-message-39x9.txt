@@ -1,0 +1,9 @@
+ pondlet  1:agents  2:team        20:00
+╭─┐agents 6┌───────────────┐up┌─┐down┌─
+
+  ╭─┐message to reviewer┌────────────╮
+  │ > ostgres; the schema is in db/█ │
+  │ it waits in the inbox until the… │
+  ╰─┘⏎ send└─┘esc cancel└────────────╯
+
+╰─┘⏎ attach└─┘message└─┘stop└──────────

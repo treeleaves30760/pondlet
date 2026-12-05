@@ -1,0 +1,21 @@
+terrarium:
+  name: pair
+  creatures:
+    - name: writer
+      base_config: "../../creatures/writer"
+      output_wiring:
+        - to: editor
+          with_content: true
+      channels:
+        listen:
+          - ideas
+        can_send: []
+    - name: editor
+      base_config: "../../creatures/editor"
+      channels:
+        listen: []
+        can_send:
+          - ideas
+  channels:
+    ideas:
+      description: Topics to write about
