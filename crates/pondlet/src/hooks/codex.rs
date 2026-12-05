@@ -162,12 +162,22 @@ pub fn signal(event: &str, payload: &Value) -> Option<Signal> {
     {
         return None;
     }
+    let final_message = payload
+        .get("last-assistant-message")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .filter(|text| !text.trim().is_empty());
+    // *(step 17)* Codex 0.174.0 names a new thread in a turn of its own,
+    // and runs `notify` for it too: after the first message's turn, a
+    // second `agent-turn-complete` with another `turn-id` whose message is
+    // `{"title":"…"}` (seen with the real Codex, 2026-12-05). It is not the
+    // agent's turn: it says nothing about the agent's state, ends no turn,
+    // and carries nothing on a wire.
+    if final_message.as_deref().is_some_and(is_thread_title) {
+        return None;
+    }
     Some(Signal {
-        final_message: payload
-            .get("last-assistant-message")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .filter(|text| !text.trim().is_empty()),
+        final_message,
         ends_turn: true,
         // A string in Codex's source; a number is taken as well.
         turn: match payload.get("turn-id") {
@@ -177,6 +187,13 @@ pub fn signal(event: &str, payload: &Value) -> Option<Signal> {
         },
         ..Signal::new(AgentState::Done)
     })
+}
+
+/// Whether a turn's final message is Codex naming its thread: a JSON
+/// object whose one key is `title`, a string.
+fn is_thread_title(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Map<String, Value>>(text.trim())
+        .is_ok_and(|object| object.len() == 1 && object.get("title").is_some_and(Value::is_string))
 }
 
 #[cfg(test)]
@@ -362,6 +379,28 @@ notify = [\"notify-send\"]
             let mut kept = planned(own, 1);
             assert!(quiet_start(&mut kept).contains("kept"), "{own:?}");
             assert_eq!(kept.launch.argv, own, "{own:?}");
+        }
+    }
+
+    #[test]
+    fn the_thread_title_turn_is_not_the_agents() {
+        let title = |text: &str| {
+            signal(
+                "notify",
+                &json!({"type": "agent-turn-complete", "turn-id": "t-2",
+                        "last-assistant-message": text}),
+            )
+        };
+        assert_eq!(title(r#"{"title":"Reply READY only"}"#), None);
+        assert_eq!(title(r#" {"title": "x"} "#), None);
+        // Anything else is the agent's own reply.
+        for reply in [
+            "READY",
+            r#"{"title":"x","body":"y"}"#,
+            r#"{"title":3}"#,
+            "The title is {\"title\":\"x\"}",
+        ] {
+            assert!(title(reply).is_some(), "{reply}");
         }
     }
 

@@ -296,8 +296,14 @@ mod hookstub {
     }
 
     /// Codex's turns so far: each `stop` is a new turn, with a new
-    /// `turn-id`; `notify-again` repeats the last one's payload.
+    /// `turn-id`; `notify-again` repeats the last one's payload; `title
+    /// <text>` is the turn Codex 0.174.0 takes to name its thread, a new id
+    /// whose message is `{"title":"<text>"}`.
     static CODEX_TURNS: std::sync::Mutex<(u64, String)> = std::sync::Mutex::new((0, String::new()));
+
+    fn return_title(slot: &mut String, text: &str) {
+        *slot = json!({ "title": text }).to_string();
+    }
 
     /// Runs the hooks configured for `moment`, as the tool would, and logs
     /// each: event, exit code, milliseconds, stdout.
@@ -313,6 +319,10 @@ mod hookstub {
                         text.clone_into(&mut turns.1);
                     }
                     "notify-again" if turns.0 > 0 => {}
+                    "title" => {
+                        turns.0 += 1;
+                        return_title(&mut turns.1, text);
+                    }
                     _ => return,
                 }
                 (turns.0, turns.1.clone())
@@ -423,7 +433,7 @@ mod hookstub {
                     for line in &lines[done..complete] {
                         let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
                         match command {
-                            "prompt" | "stop" | "permission" | "notify-again" => {
+                            "prompt" | "stop" | "permission" | "notify-again" | "title" => {
                                 fire(&config, &name, command, rest);
                             }
                             "report" => {
@@ -1731,8 +1741,24 @@ fn a_codex_turn_end_heard_twice_counts_once() {
         ["Parser done.", "Lexer done."],
         "{sink:#?}"
     );
+
+    // The turn Codex 0.174.0 takes to name its thread: a new id, its own
+    // `notify`, the message `{"title":"…"}`. Not the agent's turn: nothing
+    // carried, no state from it.
+    ctl(&env, "cx", "title Write the parser");
+    await_hooks(&env, "cx", "notify", 6);
+    let sink = view(&env, &mut client, "sink");
+    assert_eq!(
+        wires_to(&sink),
+        ["Parser done.", "Lexer done."],
+        "{sink:#?}"
+    );
     let log = std::fs::read_to_string(env.config.join("serve.log")).unwrap_or_default();
     assert_eq!(log.matches("repeats the end of turn").count(), 2, "{log}");
+    assert!(
+        !log.contains("Write the parser"),
+        "the title was heard: {log}"
+    );
 }
 
 /// *(step 17)* Hooks installed, never heard from, a briefing waiting: before

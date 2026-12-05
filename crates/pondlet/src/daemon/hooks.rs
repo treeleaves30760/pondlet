@@ -149,14 +149,21 @@ impl Daemon {
                 source: view.source,
             });
         }
+        // The turn's id and the start of its final message: what tells one
+        // turn end from another in the log (step 17: Codex has ended two
+        // turns, with two ids, after one message).
         self.log(&format!(
-            "{workspace}/{agent}: hook {} {} -> {}{}",
+            "{workspace}/{agent}: hook {} {} -> {}{}{}",
             one_line(&hook.tool, 32),
             one_line(&hook.event, 64),
             hook.state,
             hook.turn
                 .as_deref()
                 .map(|turn| format!(" (turn {})", one_line(turn, 64)))
+                .unwrap_or_default(),
+            hook.final_message
+                .as_deref()
+                .map(|text| format!(" final: {:?}", one_line(text, 60)))
                 .unwrap_or_default()
         ));
         // A tool whose only hook is its turn end (Codex's `notify`) never
