@@ -152,8 +152,28 @@ pub enum RunRecord {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         blocked: bool,
     },
+    /// *(wp23)* The loop guard refused a delivery (`from` sent `to` the same
+    /// `text` twice) and the run waits instead of ending: on its top agent,
+    /// named in `on`, or on the person (`on` is `user`). `why` says why it
+    /// waits on that one; `round` is the rounds used then.
+    Held {
+        at_ms: u64,
+        from: String,
+        to: String,
+        text: String,
+        round: u32,
+        on: String,
+        why: String,
+    },
     /// *(step 5)* The user answered (sent something): the run goes on.
-    Resumed { at_ms: u64, by: String },
+    /// *(wp23)* `how`, for a loop the run was held on: what the one who
+    /// stepped in did (`let it through once`, or sent another instruction).
+    Resumed {
+        at_ms: u64,
+        by: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        how: Option<String>,
+    },
     /// The last line.
     Ended {
         at_ms: u64,
@@ -173,6 +193,12 @@ pub enum RunRecord {
 /// ([`RunLimits::commit`]); one that could not be typed gives its round back
 /// ([`RunLimits::release`]) and is retried later as if it had never been
 /// tried: one round in all, and never a loop on its own text.
+///
+/// *(wp23)* A loop the guard caught can be let through once
+/// ([`RunLimits::let_through`]); a loop handed to the top agent
+/// ([`RunLimits::handed_over`]) that comes back says so
+/// ([`LoopTrip::again`]), so it goes to the person, not to the top agent
+/// again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunLimits {
     pub max_rounds: Option<u32>,
@@ -184,10 +210,57 @@ pub struct RunLimits {
     in_flight: u32,
     /// (sender, recipient, text hash) of every text typed in this run.
     delivered: std::collections::BTreeSet<GuardKey>,
+    /// *(wp23)* Loops let through once: the guard passes each one time.
+    allowed: std::collections::BTreeSet<GuardKey>,
+    /// *(wp23)* Loops handed to the top agent in this run.
+    handed: std::collections::BTreeSet<GuardKey>,
 }
 
 /// The loop guard's key: (sender, recipient, text hash).
 type GuardKey = (String, String, u64);
+
+/// *(wp23)* Why a delivery may not be typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// The run's rounds are used up (with the reason): it ends
+    /// `out-of-rounds`.
+    Rounds(String),
+    /// The loop guard: the same text from the same sender to the same agent
+    /// a second time (boxed: it carries the text).
+    Loop(Box<LoopTrip>),
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rounds(reason) => f.write_str(reason),
+            Self::Loop(trip) => f.write_str(&trip.reason()),
+        }
+    }
+}
+
+/// *(wp23)* What the loop guard caught: who sent whom which text again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoopTrip {
+    pub from: String,
+    pub to: String,
+    pub text: String,
+    /// Which of the delivery's parts it is.
+    pub part: usize,
+    /// This loop was handed to the top agent before in this run.
+    pub again: bool,
+    key: GuardKey,
+}
+
+impl LoopTrip {
+    /// `'<sender>' sent '<agent>' the same text twice (the loop guard)`.
+    pub fn reason(&self) -> String {
+        format!(
+            "'{}' sent '{}' the same text twice (the loop guard)",
+            self.from, self.to
+        )
+    }
+}
 
 /// One part of a delivery, as the loop guard sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -204,6 +277,8 @@ pub struct Part<'a> {
 #[must_use = "a reservation is committed once typed, or released"]
 pub struct Reservation {
     keys: Vec<GuardKey>,
+    /// Loops this delivery lets through: given back if it is not typed.
+    allowed: Vec<GuardKey>,
 }
 
 impl RunLimits {
@@ -214,6 +289,8 @@ impl RunLimits {
             rounds: 0,
             in_flight: 0,
             delivered: std::collections::BTreeSet::new(),
+            allowed: std::collections::BTreeSet::new(),
+            handed: std::collections::BTreeSet::new(),
         }
     }
 
@@ -227,26 +304,51 @@ impl RunLimits {
     }
 
     /// Asked before a delivery of `parts` to `agent` is typed: holds a round
-    /// for it, or says why the run must end instead (`out-of-rounds`, with
-    /// the reason). Nothing is recorded against the loop guard until
-    /// [`RunLimits::commit`].
-    pub fn reserve(&mut self, agent: &str, parts: &[Part<'_>]) -> Result<Reservation, String> {
-        self.rounds_left()?;
+    /// for it, or says why it may not be typed: the rounds are used up (the
+    /// run ends `out-of-rounds`), or *(wp23)* the loop guard caught one of
+    /// its parts (the run waits; design 6.4). Nothing is recorded against
+    /// the loop guard until [`RunLimits::commit`].
+    pub fn reserve(&mut self, agent: &str, parts: &[Part<'_>]) -> Result<Reservation, Refused> {
+        self.rounds_left().map_err(Refused::Rounds)?;
         let mut keys = Vec::new();
-        for part in parts {
+        let mut allowed = Vec::new();
+        for (index, part) in parts.iter().enumerate() {
             let Some(from) = part.from else {
                 continue;
             };
             let key = (from.to_owned(), agent.to_owned(), text_hash(part.text));
-            if self.delivered.contains(&key) {
-                return Err(format!(
-                    "'{from}' sent '{agent}' the same text twice (the loop guard)"
-                ));
+            if self.delivered.contains(&key) && !allowed.contains(&key) {
+                if self.allowed.remove(&key) {
+                    allowed.push(key.clone());
+                } else {
+                    // What this delivery took from `allowed` goes back.
+                    self.allowed.extend(allowed);
+                    return Err(Refused::Loop(Box::new(LoopTrip {
+                        from: from.to_owned(),
+                        to: agent.to_owned(),
+                        text: part.text.to_owned(),
+                        part: index,
+                        again: self.handed.contains(&key),
+                        key,
+                    })));
+                }
             }
             keys.push(key);
         }
         self.in_flight += 1;
-        Ok(Reservation { keys })
+        Ok(Reservation { keys, allowed })
+    }
+
+    /// *(wp23)* The loop was handed to the top agent: if it comes back,
+    /// [`LoopTrip::again`] says so.
+    pub fn handed_over(&mut self, trip: &LoopTrip) {
+        self.handed.insert(trip.key.clone());
+    }
+
+    /// *(wp23)* The loop may be typed once more: the next delivery that
+    /// carries it passes the guard, once.
+    pub fn let_through(&mut self, trip: &LoopTrip) {
+        self.allowed.insert(trip.key.clone());
     }
 
     /// The reserved delivery was typed: its round is counted and its texts
@@ -260,13 +362,13 @@ impl RunLimits {
 
     /// The reserved delivery was not typed: its round is given back.
     pub fn release(&mut self, reservation: Reservation) {
-        drop(reservation);
+        self.allowed.extend(reservation.allowed);
         self.in_flight = self.in_flight.saturating_sub(1);
     }
 
     /// [`RunLimits::reserve`] and [`RunLimits::commit`] at once: a delivery
     /// known to be typed.
-    pub fn deliver(&mut self, agent: &str, parts: &[Part<'_>]) -> Result<u32, String> {
+    pub fn deliver(&mut self, agent: &str, parts: &[Part<'_>]) -> Result<u32, Refused> {
         let reservation = self.reserve(agent, parts)?;
         Ok(self.commit(reservation))
     }
@@ -374,14 +476,18 @@ mod tests {
         // same sender, a loop.
         let looped = limits
             .deliver("dev", &[from("lead", "fix   it")])
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(looped.contains("loop guard"), "{looped}");
         assert!(
             looped.contains("'lead'") && looped.contains("'dev'"),
             "{looped}"
         );
         assert_eq!(limits.deliver("reviewer", &[from("lead", "fix it")]), Ok(2));
-        let out = limits.deliver("dev", &[from("lead", "new")]).unwrap_err();
+        let out = limits
+            .deliver("dev", &[from("lead", "new")])
+            .unwrap_err()
+            .to_string();
         assert!(out.contains("2 round"), "{out}");
         assert!(!limits.timed_out(999));
         assert!(limits.timed_out(1_000));
@@ -404,7 +510,10 @@ mod tests {
         assert_eq!(limits.deliver("lead", &[from("dev", "done")]), Ok(1));
         assert_eq!(limits.deliver("lead", &[from("qa", "done")]), Ok(2));
         // The same sender again is.
-        let looped = limits.deliver("lead", &[from("dev", "done")]).unwrap_err();
+        let looped = limits
+            .deliver("lead", &[from("dev", "done")])
+            .unwrap_err()
+            .to_string();
         assert!(looped.contains("loop guard"), "{looped}");
     }
 
@@ -440,9 +549,63 @@ mod tests {
         // A round held by a delivery in flight counts against the limit,
         // so two at once cannot pass it.
         let held = limits.reserve("qa", &[from("dev", "a")]).unwrap();
-        let over = limits.reserve("rev", &[from("dev", "b")]).unwrap_err();
+        let over = limits
+            .reserve("rev", &[from("dev", "b")])
+            .unwrap_err()
+            .to_string();
         assert!(over.contains("2 round"), "{over}");
         assert_eq!(limits.commit(held), 2);
+    }
+
+    /// *(wp23)* A loop is a refusal of its own kind, with its facts; let
+    /// through, it passes once (and once only, even when the delivery that
+    /// carries it could not be typed and is retried); handed over, it says
+    /// so when it comes back.
+    #[test]
+    fn a_loop_can_be_let_through_once_and_says_when_it_comes_back() {
+        let mut limits = RunLimits::new(Some(10), None);
+        assert_eq!(limits.deliver("rev", &[from("dev", "review A")]), Ok(1));
+        let Err(Refused::Loop(trip)) =
+            limits.deliver("rev", &[user("hi"), from("dev", "review  A")])
+        else {
+            panic!("not a loop");
+        };
+        assert_eq!(
+            (trip.from.as_str(), trip.to.as_str(), trip.part, trip.again),
+            ("dev", "rev", 1, false)
+        );
+        assert_eq!(trip.text, "review  A");
+        assert_eq!(
+            Refused::Loop(trip.clone()).to_string(),
+            "'dev' sent 'rev' the same text twice (the loop guard)"
+        );
+        // A refusal holds no round.
+        assert_eq!(limits.rounds, 1);
+        limits.handed_over(&trip);
+        limits.let_through(&trip);
+        // Let through: once, and a delivery not typed gives it back.
+        let first = limits.reserve("rev", &[from("dev", "review A")]).unwrap();
+        limits.release(first);
+        let retry = limits.reserve("rev", &[from("dev", "review A")]).unwrap();
+        assert_eq!(limits.commit(retry), 2);
+        // The same loop again: refused, and it says it was handed over.
+        let Err(Refused::Loop(back)) = limits.deliver("rev", &[from("dev", "review A")]) else {
+            panic!("let through more than once");
+        };
+        assert!(back.again);
+        // Another loop is not "again".
+        assert_eq!(limits.deliver("rev", &[from("qa", "ok")]), Ok(3));
+        let Err(Refused::Loop(other)) = limits.deliver("rev", &[from("qa", "ok")]) else {
+            panic!("not a loop");
+        };
+        assert!(!other.again);
+        // Out of rounds is the other refusal.
+        let mut tight = RunLimits::new(Some(1), None);
+        assert_eq!(tight.deliver("rev", &[from("dev", "x")]), Ok(1));
+        assert!(matches!(
+            tight.deliver("rev", &[from("dev", "x")]),
+            Err(Refused::Rounds(_))
+        ));
     }
 
     #[test]

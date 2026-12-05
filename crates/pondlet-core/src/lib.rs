@@ -40,7 +40,7 @@ pub use backend::{
     byte_channel,
 };
 pub use launcher::{Launch, LaunchError, Launcher, RawLauncher};
-pub use run::{RunOutcome, RunRecord};
+pub use run::{LoopTrip, Refused, RunOutcome, RunRecord};
 pub use scope::{Action, ModGrant, Refusal, Scope, Topology, WorkspaceAim, may, workspace_rule};
 pub use source::{ObservationSink, SourceError, StateSource};
 pub use state::{
