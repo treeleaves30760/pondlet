@@ -127,6 +127,12 @@ pub struct Options {
     pub panic_on: Option<String>,
 }
 
+/// How long a connection with the credential of an agent being started
+/// waits for the agent to be recorded. `up` records its agents once the last
+/// has started, and creating a process can take seconds on a loaded
+/// machine; `pondlet hook` gives up after 2 s on its own.
+const STARTING_HOLD: Duration = Duration::from_secs(30);
+
 fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -479,6 +485,12 @@ struct Registry {
     unmapped: HashMap<TerminalId, Vec<Observation>>,
     /// Terminals that were gone before they were mapped.
     gone: HashMap<TerminalId, Option<ExitStatus>>,
+    /// The credentials of agents whose terminal is being created and not
+    /// yet recorded, each with the moment it stops being waited for. An
+    /// agent's first hook can arrive in that window (all of `up`'s agents
+    /// are recorded only once the last has started); its connection waits
+    /// for the record instead of being refused ([`STARTING_HOLD`]).
+    starting: Vec<(String, Instant)>,
 }
 
 impl Registry {
@@ -488,6 +500,15 @@ impl Registry {
             .flat_map(|ws| ws.agents.values())
             .filter(|agent| agent.run.is_some())
             .count()
+    }
+
+    /// When `token` is an agent's being started, the moment its
+    /// connection stops waiting for it to be recorded.
+    fn starting_until(&self, token: &str) -> Option<Instant> {
+        self.starting
+            .iter()
+            .find(|(starting, _)| same_secret(starting, token))
+            .map(|(_, until)| *until)
     }
 
     fn by_token(&self, token: &str) -> Option<Key> {
@@ -565,6 +586,9 @@ pub struct Daemon {
     /// snapshot never overwrites a newer one. Taken before `registry`.
     publishing: Mutex<()>,
     registry: Mutex<Registry>,
+    /// Woken when a started agent is recorded (or its start failed): a
+    /// connection that came with its credential first waits on it.
+    recorded: Condvar,
     /// Serialises `up` and `down`.
     lifecycle: Mutex<()>,
     clock: Clock,
@@ -666,6 +690,7 @@ pub fn run(options: Options) -> ExitCode {
         published: Published::default(),
         publishing: Mutex::new(()),
         registry: Mutex::new(Registry::default()),
+        recorded: Condvar::new(),
         lifecycle: Mutex::new(()),
         clock: Clock::default(),
         on_demand: options.on_demand,
@@ -1057,6 +1082,41 @@ impl Daemon {
             .or_else(|| self.mod_caller(token))
     }
 
+    /// [`Self::caller_for`] for a new connection: a credential of an agent
+    /// still being started is waited for until it is recorded (an agent's
+    /// first hook can come that early), at most until its start's hold
+    /// ends; nothing else waits.
+    fn caller_for_connection(&self, token: &str) -> Option<Caller> {
+        let registry = lock(&self.registry);
+        let registry = match registry.starting_until(token) {
+            Some(until) if registry.by_token(token).is_none() => {
+                let left = until.saturating_duration_since(Instant::now());
+                self.recorded
+                    .wait_timeout_while(registry, left, |registry| {
+                        registry.by_token(token).is_none()
+                            && registry.starting_until(token).is_some()
+                    })
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0
+            }
+            _ => registry,
+        };
+        let found = registry.by_token(token);
+        drop(registry);
+        found
+            .map(|(workspace, agent)| Caller::Agent { workspace, agent })
+            .or_else(|| self.mod_caller(token))
+    }
+
+    /// Ends the wait for `token`'s start ([`Registry::starting`]).
+    fn started_or_failed(&self, registry: &mut Registry, token: &str) {
+        let now = Instant::now();
+        registry
+            .starting
+            .retain(|(starting, until)| *until > now && !same_secret(starting, token));
+        self.recorded.notify_all();
+    }
+
     fn log(&self, text: &str) {
         self.logger.line(text);
     }
@@ -1395,7 +1455,7 @@ impl Daemon {
         }
         let caller = match &token {
             None => Caller::User,
-            Some(token) => match self.caller_for(token) {
+            Some(token) => match self.caller_for_connection(token) {
                 Some(caller) => caller,
                 None => {
                     self.log("refused a connection with an unknown credential");
@@ -2644,10 +2704,18 @@ impl Daemon {
         }
         let briefing = briefing::read_role(Path::new(&workspace.cwd), spec);
         let started_ms = now_ms();
+        // From here its credential is in the terminal's environment: a
+        // connection with it waits for `register` instead of being refused.
+        lock(&self.registry)
+            .starting
+            .push((token.clone(), Instant::now() + STARTING_HOLD));
         let info = self
             .backend
             .create(&TerminalSpec::from_launch(launch, Size::default()))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| {
+                self.started_or_failed(&mut lock(&self.registry), &token);
+                error.to_string()
+            })?;
         Ok(Running {
             terminal: info.id,
             pid: info.pid,
@@ -2669,6 +2737,9 @@ impl Daemon {
         let mut briefed = None;
         let (held, gone) = {
             let mut registry = lock(&self.registry);
+            // Recorded below (or ended): what waits for its credential is
+            // woken once the lock is let go, and finds it or not.
+            self.started_or_failed(&mut registry, &running.token);
             // Never two runs of one agent: a run already recorded keeps its
             // place, and this one - which nothing else would ever reach - is
             // ended. (Starts are serialised by the lifecycle lock, so this
