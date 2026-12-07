@@ -237,6 +237,13 @@ in the changelog. What it left:
   held sockets and a client opening more as fast as it can) the browser's 12 rounds took
   2.2 s instead of 0.4 s; nothing is refused. If that wait shows up in real use, weigh a
   shorter grace.
+- **A briefing into an echoing program was once never typed, on the macOS runner.**
+  `tests/topology.rs` `unconfirmed_delivery_into_a_program_that_echoes` failed once in seven
+  macOS runs: the briefing queued at `up` for a `deliver = "unconfirmed"` program that says
+  nothing about its state never went in (nothing received in 300 s). Not seen on Windows, in
+  CI on Linux, or in 8 runs of the test on Linux here. The gate that stayed shut is not known;
+  the test's failure now prints the stub's output record and the daemon's lines on the agent.
+  If it fails again, those say which.
 - **The board write's own time has a bound only in the tests** (p95 1500 ms, against the worst
   seen of 358 ms on GitHub's Linux runner): the daemon does not watch it in use.
 
