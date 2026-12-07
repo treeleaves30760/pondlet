@@ -66,6 +66,8 @@ impl Ran {
 /// A throwaway config directory and workspace folder.
 pub struct Env {
     pub temp: tempfile::TempDir,
+    /// `temp`'s folder, spelled canonically: build paths from this.
+    pub root: PathBuf,
     pub config: PathBuf,
     pub ws: PathBuf,
 }
@@ -73,11 +75,20 @@ pub struct Env {
 impl Env {
     pub fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let config = temp.path().join("config");
-        let ws = temp.path().join("work space");
+        // The temp folder's canonical spelling, which is what pondlet prints:
+        // a CI runner's `TEMP` is an 8.3 short name (`RUNNER~1`) on Windows,
+        // and `/var` is a link to `/private/var` on macOS.
+        let root = pondlet_core::paths::canonical(temp.path()).unwrap();
+        let config = root.join("config");
+        let ws = root.join("work space");
         std::fs::create_dir_all(&config).unwrap();
         std::fs::create_dir_all(&ws).unwrap();
-        Self { temp, config, ws }
+        Self {
+            temp,
+            root,
+            config,
+            ws,
+        }
     }
 
     /// `pondlet <args>` against this config dir, from the workspace, as the

@@ -84,7 +84,7 @@ fn conductor_lead(brains: &Path) -> String {
 }
 
 fn brain_dir(env: &Env) -> PathBuf {
-    let dir = env.temp.path().join("brain");
+    let dir = env.root.as_path().join("brain");
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

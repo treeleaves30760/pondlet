@@ -779,7 +779,7 @@ fn the_command_refuses_what_it_must() {
     assert!(ran.stderr.contains("'kt'"), "{}", ran.stderr);
 
     // An --out outside the workspace, or the workspace itself.
-    let outside = env.temp.path().join("outside");
+    let outside = env.root.as_path().join("outside");
     let escape = format!("..{}outside", std::path::MAIN_SEPARATOR);
     for out in [escape.as_str(), outside.to_str().unwrap(), "."] {
         let ran = env.run(&["graduate", "--to", "kt", "--out", out, "--json"]);

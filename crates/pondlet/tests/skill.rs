@@ -142,14 +142,16 @@ struct Place {
 impl Place {
     fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let home = temp.path().join("home");
-        let ws = temp.path().join("work space");
+        // Spelled canonically, as pondlet prints it (see `support::Env::new`).
+        let root = pondlet_core::paths::canonical(temp.path()).unwrap();
+        let home = root.join("home");
+        let ws = root.join("work space");
         std::fs::create_dir_all(home.join(".claude")).unwrap();
         std::fs::write(home.join(".claude").join("settings.json"), "{}").unwrap();
         std::fs::create_dir_all(&ws).unwrap();
         std::fs::write(ws.join("README.md"), "a project").unwrap();
         Self {
-            config: temp.path().join("config"),
+            config: root.join("config"),
             home,
             ws,
             _temp: temp,

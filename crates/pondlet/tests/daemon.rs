@@ -436,7 +436,7 @@ fn an_idle_said_at_once_is_never_wiped() {
 /// changes only, and following the daemon's log is the user's alone.
 fn an_agent_sees_its_own_workspace_and_never_the_log() {
     let env = Env::new();
-    let other = env.temp.path().join("other team");
+    let other = env.root.as_path().join("other team");
     std::fs::create_dir_all(&other).unwrap();
     env.write_team(&one_agent_team(&[], "brief = false"));
     std::fs::write(
@@ -880,7 +880,7 @@ fn brain_run(env: &Env, brains: &Path, timeout: &str) -> Client {
 /// has exited, long before that process lets go.
 fn a_brain_that_leaves_its_stdout_held_still_decides() {
     let env = Env::new();
-    let brains = env.temp.path().join("brain");
+    let brains = env.root.as_path().join("brain");
     std::fs::create_dir_all(&brains).unwrap();
     std::fs::write(
         brains.join("brain.script"),
@@ -918,7 +918,7 @@ fn a_brain_that_leaves_its_stdout_held_still_decides() {
 /// run is blocked - not left consulting for ever.
 fn a_brain_with_no_tree_is_still_ended_on_its_timeout() {
     let env = Env::new();
-    let brains = env.temp.path().join("brain");
+    let brains = env.root.as_path().join("brain");
     std::fs::create_dir_all(&brains).unwrap();
     std::fs::write(brains.join("brain.script"), "hang\n").unwrap();
     let mut client = brain_run(&env, &brains, "3s");

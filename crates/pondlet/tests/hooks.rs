@@ -516,7 +516,7 @@ fn entry_with(name: &str, tool: &str, args: &[&str], extra: &str) -> String {
 /// A throwaway home: every variable a tool or pondlet might take its home or
 /// config from points into the test's temp folder.
 fn throwaway_home(env: &Env) -> (PathBuf, Vec<(String, String)>) {
-    let home = env.temp.path().join("home");
+    let home = env.root.as_path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let vars = [
         "HOME",
@@ -928,7 +928,7 @@ fn codex_gemini_qwen_and_droid_doors() {
     let env = Env::new();
     // The machine's Gemini system settings, as the variable names them:
     // copied into pondlet's file, never written.
-    let system = env.temp.path().join("gemini-system.json");
+    let system = env.root.as_path().join("gemini-system.json");
     std::fs::write(&system, r#"{"security":{"folderTrust":{"enabled":false}}}"#).unwrap();
     env.write_team(&format!(
         "[workspace]\nname = \"t\"\n{}{}{}{}{}\
@@ -1507,7 +1507,7 @@ fn brain_triggers(dir: &Path) -> Vec<(String, String, String)> {
 /// typed by the delivery rule.
 fn a_hooked_worker_asks_the_brain_once_per_turn() {
     let env = Env::new();
-    let brains = env.temp.path().join("brain");
+    let brains = env.root.as_path().join("brain");
     std::fs::create_dir_all(&brains).unwrap();
     std::fs::write(
         brains.join("brain.script"),

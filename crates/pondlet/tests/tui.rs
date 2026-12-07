@@ -61,8 +61,14 @@ impl Tui {
     fn open(env: &Env, cols: u16, rows: u16, args: &[&str], extra: &[(&str, &str)]) -> Tui {
         let backend = PtyBackend::new();
         let events = backend.events().unwrap();
-        let trace = env.temp.path().join(format!("trace-{}.bin", support_id()));
-        let stats = env.temp.path().join(format!("stats-{}.txt", support_id()));
+        let trace = env
+            .root
+            .as_path()
+            .join(format!("trace-{}.bin", support_id()));
+        let stats = env
+            .root
+            .as_path()
+            .join(format!("stats-{}.txt", support_id()));
         let mut argv = vec![path_str(&support::pondlet_exe()), "tui".to_owned()];
         argv.extend(args.iter().map(|arg| (*arg).to_owned()));
         let mut vars = vec![
@@ -542,7 +548,7 @@ fn layout_commands() {
     let mine = exported
         .stdout
         .replace("\"id\": \"runs\"", "\"id\": \"mine\"");
-    let file = env.temp.path().join("mine.json");
+    let file = env.root.as_path().join("mine.json");
     std::fs::write(&file, &mine).unwrap();
     let imported = env.json(&["layout", "import", &path_str(&file)]);
     assert_eq!(imported["id"], "mine", "{imported:#}");
@@ -570,7 +576,7 @@ fn layout_commands() {
     assert_eq!(env.json(&["layout", "list"])["active"], "mine");
 
     // A broken file: the error names the file and the JSON path.
-    let broken = env.temp.path().join("broken.json");
+    let broken = env.root.as_path().join("broken.json");
     std::fs::write(
         &broken,
         r#"{"id":"broken","name":"B","tabs":[{"id":"a","title":"A","root":{"type":"pane","panels":[{"panel":"terminal","params":{"agent":"no such!"}}]}}]}"#,
@@ -583,7 +589,7 @@ fn layout_commands() {
         "{}",
         bad.stderr
     );
-    let unknown = env.temp.path().join("unknown.json");
+    let unknown = env.root.as_path().join("unknown.json");
     std::fs::write(
         &unknown,
         r#"{"id":"unknown","name":"U","tabs":[],"colour":"red"}"#,

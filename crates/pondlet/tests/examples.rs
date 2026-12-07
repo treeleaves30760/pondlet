@@ -127,7 +127,7 @@ fn team_up_with(env: &Env, vars: &[(&str, &str)]) {
         "[[agent]]\nname = \"worker\"\nrun = {}\n",
         toml_argv(&stub_argv("osc"))
     ));
-    let ceiling = path_str(env.temp.path());
+    let ceiling = path_str(env.root.as_path());
     let mut all = vec![("GIT_CEILING_DIRECTORIES", ceiling.as_str())];
     all.extend_from_slice(vars);
     let ran = env.run_with(&["up", "--json"], &all);
@@ -312,7 +312,7 @@ fn init_writes_every_team_template() {
     assert_eq!(names.len(), TEAMS.len(), "{listed:#}");
     for name in TEAMS {
         // As it is: the folder's name is the workspace's.
-        let dir = env.temp.path().join("init").join(name);
+        let dir = env.root.as_path().join("init").join(name);
         std::fs::create_dir_all(&dir).unwrap();
         let done = env.json(&["-C", &path_str(&dir), "init", "--template", name]);
         assert_eq!(done["template"], name);
@@ -321,7 +321,7 @@ fn init_writes_every_team_template() {
             std::fs::read(example_team(name).join("pondlet.toml")).unwrap()
         );
         // Named: the name is written, and it still checks clean.
-        let named = env.temp.path().join("init-named").join(name);
+        let named = env.root.as_path().join("init-named").join(name);
         std::fs::create_dir_all(&named).unwrap();
         env.json(&[
             "-C",
@@ -338,7 +338,7 @@ fn init_writes_every_team_template() {
         assert_eq!(found["warnings"], serde_json::json!([]), "{found:#}");
     }
     // An unknown one is refused, naming the ones there are.
-    let dir = env.temp.path().join("init").join("nope");
+    let dir = env.root.as_path().join("init").join("nope");
     std::fs::create_dir_all(&dir).unwrap();
     let ran = env.run(&["-C", &path_str(&dir), "init", "--template", "nope"]);
     assert_eq!(ran.code, 1, "{ran:#?}");
@@ -553,7 +553,7 @@ fn every_team_graduates_and_says_what_is_lost() {
     ];
     let env = Env::new();
     for (name, lost, changed) in expected {
-        let ws = env.temp.path().join("graduate").join(name);
+        let ws = env.root.as_path().join("graduate").join(name);
         std::fs::create_dir_all(&ws).unwrap();
         std::fs::copy(
             example_team(name).join("pondlet.toml"),
@@ -653,7 +653,7 @@ fn changes_says_so_when_git_is_missing() {
     #[cfg(unix)]
     let path = {
         // Only `sh`, which the manifest runs.
-        let bin = env.temp.path().join("bin");
+        let bin = env.root.as_path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::os::unix::fs::symlink("/bin/sh", bin.join("sh")).unwrap();
         bin
@@ -804,13 +804,17 @@ fn each_example_mod_is_refused_what_it_did_not_declare() {
     };
     let keys: Vec<String> = modstub::requests(None).iter().map(modstub::key).collect();
     for (name, permissions) in MODS {
-        let out = env.temp.path().join("probe").join(name);
-        let dir = copy_mod(name, &env.temp.path().join("copies").join(name), |text| {
-            format!(
-                "{text}\n[[actions]]\nid = \"probe\"\ntitle = \"Probe\"\ncommand = {}\ntimeout = 600\n",
-                modcmd("probe", &out)
-            )
-        });
+        let out = env.root.as_path().join("probe").join(name);
+        let dir = copy_mod(
+            name,
+            &env.root.as_path().join("copies").join(name),
+            |text| {
+                format!(
+                    "{text}\n[[actions]]\nid = \"probe\"\ntitle = \"Probe\"\ncommand = {}\ntimeout = 600\n",
+                    modcmd("probe", &out)
+                )
+            },
+        );
         install(&env, &dir);
         let ran = env.run(&["mod", "run", &format!("{name}/probe"), "--json"]);
         assert_eq!(ran.code, 0, "{name}: {ran:#?}");
@@ -941,7 +945,7 @@ fn the_sh_halves_run_where_sh_exists() {
             let script = format!("./{name}.sh");
             copy_mod(
                 name,
-                &env.temp.path().join("sh").join(name),
+                &env.root.as_path().join("sh").join(name),
                 |text: String| {
                     let start = text.find("windows = [").unwrap();
                     let end = start + text[start..].find(']').unwrap() + 1;

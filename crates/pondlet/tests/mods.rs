@@ -176,7 +176,7 @@ fn cmd(mode: &str, out: &Path, arg: Option<&str>) -> String {
 
 /// Writes a mod's folder: a manifest with `id`, `permissions` and `body`.
 fn write_mod(env: &Env, id: &str, permissions: &[&str], body: &str) -> PathBuf {
-    let dir = env.temp.path().join("sources").join(id);
+    let dir = env.root.as_path().join("sources").join(id);
     std::fs::create_dir_all(&dir).unwrap();
     let permissions: Vec<String> = permissions.iter().map(|p| format!("\"{p}\"")).collect();
     std::fs::write(
@@ -192,7 +192,7 @@ fn write_mod(env: &Env, id: &str, permissions: &[&str], body: &str) -> PathBuf {
 }
 
 fn out_dir(env: &Env, name: &str) -> PathBuf {
-    let dir = env.temp.path().join("out").join(name);
+    let dir = env.root.as_path().join("out").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -392,7 +392,7 @@ fn install_from_a_git_repository_at_a_ref_records_the_commit() {
     let env = Env::new();
     let out = out_dir(&env, "g");
     // A local repository stands in for github.com/owner/repo.
-    let base = env.temp.path().join("remote");
+    let base = env.root.as_path().join("remote");
     let repo = base.join("owner").join("tools.git");
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "--quiet"]);
@@ -1243,9 +1243,13 @@ fn update_repairs_an_edited_installed_copy() {
 fn the_example_from_mod_new_installs_and_runs_here() {
     let env = Env::new();
     team_up(&env);
-    let dir = env.temp.path().join("my-mod");
+    let dir = env.root.as_path().join("my-mod");
     // Its listing: one column for what each file is.
-    let listed = env.run(&["mod", "new", &path_str(&env.temp.path().join("other-mod"))]);
+    let listed = env.run(&[
+        "mod",
+        "new",
+        &path_str(&env.root.as_path().join("other-mod")),
+    ]);
     assert_eq!(listed.code, 0, "{listed:#?}");
     let columns: Vec<usize> = listed
         .stdout
@@ -1320,7 +1324,7 @@ command = {}
         ),
     );
     install(&env, &dir);
-    let layout = env.temp.path().join("notes.json");
+    let layout = env.root.as_path().join("notes.json");
     std::fs::write(
         &layout,
         r#"{"id":"notes","name":"Notes","tabs":[{"id":"main","title":"main","root":
@@ -1441,7 +1445,7 @@ fn workspace_state(env: &Env, dir: &str) -> Value {
 fn a_mod_never_acts_on_another_workspace() {
     let env = Env::new();
     team_up(&env);
-    let b = env.temp.path().join("team b");
+    let b = env.root.as_path().join("team b");
     std::fs::create_dir_all(&b).unwrap();
     std::fs::write(
         b.join("pondlet.toml"),
@@ -1840,7 +1844,7 @@ fn reinstalling_keeps_events_on_only_when_nothing_changed() {
     assert_eq!(events_on(&env), false);
     // Another source under the same id, with the same command line: off.
     env.json(&["mod", "events", "again", "on"]);
-    let other = env.temp.path().join("other").join("again");
+    let other = env.root.as_path().join("other").join("again");
     std::fs::create_dir_all(&other).unwrap();
     std::fs::copy(dir.join("pondlet-mod.toml"), other.join("pondlet-mod.toml")).unwrap();
     std::fs::write(other.join("README.md"), "another source\n").unwrap();
@@ -2122,7 +2126,7 @@ fn a_mod_folder_that_is_a_link_is_not_run() {
     );
     install(&env, &dir);
     let installed = env.config.join("mods").join("linked");
-    let elsewhere = env.temp.path().join("elsewhere");
+    let elsewhere = env.root.as_path().join("elsewhere");
     std::fs::rename(&installed, &elsewhere).unwrap();
     link_folder(&elsewhere, &installed);
     let refused = env.run(&["mod", "run", "linked/hi", "--global"]);
@@ -2139,7 +2143,7 @@ fn a_mod_folder_that_is_a_link_is_not_run() {
     assert_eq!(ran["outcome"]["result"], "ok", "{ran:#}");
     // The check itself, on a folder that is a link and on one that holds
     // a link (refused before, too).
-    let link = env.temp.path().join("a-link");
+    let link = env.root.as_path().join("a-link");
     link_folder(&installed, &link);
     for refused in [
         pondlet::mods::store::digest_dir(&link).unwrap_err(),
@@ -2147,7 +2151,7 @@ fn a_mod_folder_that_is_a_link_is_not_run() {
     ] {
         assert!(refused.contains("is a link"), "{refused}");
     }
-    let holder = env.temp.path().join("holder");
+    let holder = env.root.as_path().join("holder");
     std::fs::create_dir_all(&holder).unwrap();
     std::fs::write(holder.join("run.sh"), "echo hi\n").unwrap();
     link_folder(&installed, &holder.join("inner"));

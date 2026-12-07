@@ -113,7 +113,7 @@ fn team_with(brain_dir: &Path, conductor_extra: &str, dev_options: &[&str]) -> S
 }
 
 fn brain_dir(env: &Env) -> PathBuf {
-    let dir = env.temp.path().join("brain");
+    let dir = env.root.as_path().join("brain");
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

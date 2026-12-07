@@ -1988,7 +1988,7 @@ can_send = [\"approved\"]
 
 /// A mod whose one panel prints `source` (a file the test rewrites).
 fn panel_mod(env: &Env, id: &str, source: &std::path::Path) -> std::path::PathBuf {
-    let dir = env.temp.path().join("mod-sources").join(id);
+    let dir = env.root.as_path().join("mod-sources").join(id);
     std::fs::create_dir_all(&dir).unwrap();
     let argv = vec![
         support::path_str(&std::env::current_exe().unwrap()),
@@ -2043,7 +2043,7 @@ fn a_mod_panel_reaches_the_page_and_is_pushed() {
     let env = Env::new();
     team(&env, &[("lead", "osc")]);
     env.json(&["up"]);
-    let source = env.temp.path().join("panel-output.txt");
+    let source = env.root.as_path().join("panel-output.txt");
     std::fs::write(&source, "first output\n<script>alert(1)</script>\n").unwrap();
     let installed = env.json(&[
         "mod",
@@ -2162,7 +2162,7 @@ fn a_mod_installed_while_the_page_is_open_reaches_it() {
         .to_owned();
     assert!(problem.contains("late"), "a missing mod says so: {reply}");
 
-    let source = env.temp.path().join("late-output.txt");
+    let source = env.root.as_path().join("late-output.txt");
     std::fs::write(&source, "installed while you looked\n").unwrap();
     env.json(&[
         "mod",
@@ -2233,7 +2233,7 @@ fn a_layout_added_while_the_page_is_open_reaches_it() {
     env.json(&["layout", "rm", "dashboard"]);
     announced(&mut ws, "layout rm");
     assert!(!ids(&mut ws).contains(&"dashboard".to_owned()));
-    let file = env.temp.path().join("mine.json");
+    let file = env.root.as_path().join("mine.json");
     let exported = env.run(&["layout", "export", "wall"]);
     std::fs::write(
         &file,
@@ -2263,7 +2263,7 @@ fn mod_actions_ansi_panels_sizes_and_templates_on_the_page() {
     team(&env, &[("lead", "osc")]);
     env.json(&["up"]);
     let exe = support::path_str(&std::env::current_exe().unwrap());
-    let source = env.temp.path().join("mod-sources").join("acts");
+    let source = env.root.as_path().join("mod-sources").join("acts");
     std::fs::create_dir_all(&source).unwrap();
     let argv = |args: &[&str]| {
         let mut all = vec![exe.clone()];

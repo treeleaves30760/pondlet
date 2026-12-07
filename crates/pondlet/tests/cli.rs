@@ -436,7 +436,7 @@ fn string_literals(source: &str) -> Vec<(usize, String)> {
 #[test]
 fn context_run_takes_the_program_as_written() {
     let env = Env::new();
-    let tools = env.temp.path().join("tools {x}");
+    let tools = env.root.as_path().join("tools {x}");
     std::fs::create_dir_all(&tools).unwrap();
     let program = tools.join(support::pondlet_exe().file_name().unwrap());
     std::fs::copy(support::pondlet_exe(), &program).unwrap();
@@ -602,7 +602,7 @@ fn only_the_daemon_start_creates_a_process() {
 #[test]
 fn version_and_help_read_no_file_and_start_nothing() {
     let env = Env::new();
-    let missing = env.temp.path().join("not-there");
+    let missing = env.root.as_path().join("not-there");
     for args in [
         &["--version"][..],
         &["--help"],

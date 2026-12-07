@@ -130,7 +130,7 @@ fn section_7_budgets() {
     );
 
     // ---- --version reads nothing and contacts nothing.
-    let untouched = env.temp.path().join("never-created");
+    let untouched = env.root.as_path().join("never-created");
     let mut versions = Vec::new();
     for _ in 0..3 {
         let mut command = env.command(&["--version"]);
@@ -697,8 +697,8 @@ fn section_7_budgets() {
     drop(user);
 
     // ---- (step 5) a conductor team with a brain and no run: nothing wakes.
-    let conductor_ws = env.temp.path().join("conductor team");
-    let brains = env.temp.path().join("brains");
+    let conductor_ws = env.root.as_path().join("conductor team");
+    let brains = env.root.as_path().join("brains");
     std::fs::create_dir_all(&conductor_ws).unwrap();
     std::fs::create_dir_all(&brains).unwrap();
     std::fs::write(
@@ -816,7 +816,7 @@ fn section_7_budgets() {
         median_ms(&mut samples)
     };
     let without = change_to_push();
-    let mod_dir = env.temp.path().join("bench-mod");
+    let mod_dir = env.root.as_path().join("bench-mod");
     std::fs::create_dir_all(&mod_dir).unwrap();
     std::fs::write(
         mod_dir.join("pondlet-mod.toml"),
