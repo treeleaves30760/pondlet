@@ -1,3 +1,7 @@
+---
+description: "Build pondlet from source, write a team file, check it, start a team of three agent CLIs, look at it, send a message, run a workflow and stop it."
+---
+
 # Getting started
 
 From nothing to a team of three agents that takes a task through a review, in eight steps.
@@ -5,6 +9,11 @@ The words used here are defined in [concepts.md](concepts.md).
 
 pondlet is pre-alpha and is not published anywhere: there is no package to download. You build
 it from a copy of its source.
+
+**Codex CLI versions.** pondlet is meant for Codex CLI 0.171.0 and newer. It has been run with
+Codex CLI 0.171.0 and 0.174.0 on Windows; 0.171.0 is the oldest version it has been run with.
+pondlet follows Codex as Codex is updated for new models rather than keeping older versions
+working, so keep your Codex current: `codex update` upgrades it.
 
 ## 1. Build it
 

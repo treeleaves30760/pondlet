@@ -1,3 +1,7 @@
+---
+description: "What pondlet's errors and notices mean and what to do: a message not typed, an agent that ends at once, refused commands, stalled runs, mods, the page."
+---
+
 # Troubleshooting
 
 Every error pondlet prints has a code, the message, often a hint, and the commands to run next:
@@ -36,9 +40,9 @@ The messages below are pondlet's own words. Start with `pondlet status <agent>` 
 `pondlet ls` puts it in the agent's `LAST` column and `pondlet status <agent>` on a `needs you`
 line; the TUI and the page show it where they show why mail waits.
 
-- `typed, not sent: its screen did not show the text within 10 s, so Enter was not pressed (it
-  may be showing a question). Look with ``pondlet attach <agent>``: press Enter there to send it,
-  or clear it; nothing else is typed into it until then`. The message was typed, but the
+- `` typed, not sent: its screen did not show the text within 10 s, so Enter was not pressed (it
+  may be showing a question). Look with `pondlet attach <agent>`: press Enter there to send it,
+  or clear it; nothing else is typed into it until then ``. The message was typed, but the
   agent's screen never showed it: a menu, a dialog, an update prompt, or a program reading its
   input very late. pondlet did not press Enter, so nothing was chosen. Attach and look: if the
   text is in its input line, press Enter; if a question is showing, answer it yourself (the
@@ -46,8 +50,8 @@ line; the TUI and the page show it where they show why mail waits.
   settles the message as `unconfirmed`; it is not typed again. If the text shows by itself
   later, pondlet presses Enter then. If the agent ends, the message is typed again at its next
   start. Nothing else is typed into the agent until one of these happens.
-- `the agent has not said it is ready; it may be showing a question: ``pondlet attach
-  <agent>```. Its hooks are installed and have said nothing for 30 s, so nothing is typed into
+- `` the agent has not said it is ready; it may be showing a question:
+  `pondlet attach <agent>` ``. Its hooks are installed and have said nothing for 30 s, so nothing is typed into
   it. Attach and look: a first-run screen, a sign-in, a folder-trust or update question waits
   for you. Codex says nothing until its first turn ends: give it `deliver = "unconfirmed"` to have
   its first message typed once its screen is quiet.
@@ -60,8 +64,8 @@ It takes output that ends within 1 s of the text for the echo of the text: a pro
 work of its own at that moment and prints only a short burst gets the Enter anyway. A program
 that keeps redrawing for more than 1 s after the text is taken for busy: the message's note says
 `its terminal was still printing 1 s after the text (more than an echo) before Enter; Enter was
-not pressed`, and the text sits on its prompt line. Press Enter yourself (`pondlet attach
-<agent>`), or give the agent hooks or OSC 7501 ([state-sources.md](state-sources.md)).
+not pressed`, and the text sits on its prompt line. Press Enter yourself
+(`pondlet attach <agent>`), or give the agent hooks or OSC 7501 ([state-sources.md](state-sources.md)).
 
 ## An agent ended right after it started
 
@@ -91,6 +95,14 @@ to `codex.exe`) is never taken unless `run` names it by its path. A first match 
 `.bat` runs through `cmd.exe`; an argument with a line break cannot reach one intact and is
 refused, and Ctrl+C in its terminal asks "Terminate batch job (Y/N)?" - name the `.exe` instead
 where there is one.
+
+## Codex does not behave as these pages say
+
+pondlet is meant for Codex CLI 0.171.0 and newer: it has been run with Codex CLI 0.171.0 and
+0.174.0 on Windows, and 0.171.0 is the oldest version it has been run with. pondlet follows
+Codex as Codex is updated for new models; it does not keep older versions working. So when
+Codex misbehaves under pondlet, first bring Codex up to date: `codex update` does it in one
+command.
 
 ## `pondlet report` fails inside an agent
 
@@ -158,7 +170,7 @@ field. [team-file.md](team-file.md#what-check-reports) lists every check.
   next `send` resumes it.
 - **`out-of-rounds`**: `max_rounds` was used up (a round is a delivery that was typed, or a brain
   call; the top agent stepping in on a loop, and a held message let through, are rounds too).
-- **"waits on <top agent>"**, or `held` in `run log`: the same sender sent the same agent the
+- **"waits on \<top agent>"**, or `held` in `run log`: the same sender sent the same agent the
   same text twice (the loop guard: `'<sender>' sent '<agent>' the same text twice`). The message
   was not typed and the run waits on its top agent to let it through (`pondlet run
   let-through`), send another instruction, or stop the run. If it does not within 10 minutes,
