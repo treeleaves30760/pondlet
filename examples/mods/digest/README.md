@@ -20,4 +20,5 @@ workspace rule).
 (POSIX sh) elsewhere.
 
 Checked on: Windows 11, both halves - the `.cmd` by `tests/examples.rs`, the `.sh` by its
-`the_sh_halves_run_where_sh_exists` with Git for Windows' `sh`. Not run on macOS or Linux.
+`the_sh_halves_run_where_sh_exists` with Git for Windows' `sh`. On Linux and macOS
+the `.sh` runs as the mod's own command in the same tests, in CI; not run by hand there.

@@ -16,8 +16,9 @@ what comes next is in [`ROADMAP.md`](ROADMAP.md).
 pondlet is not published anywhere: build it from source. Not built yet: the pairmux terminal
 backend. The per-run hooks for Claude Code, Codex, Gemini CLI, Qwen Code and Droid have been
 checked only against stub programs that follow each CLI's documentation, not against the real
-CLIs. The TUI has been driven by tests, not yet by a person in a real terminal, and Unix has been
-compiled for but not run.
+CLIs. The TUI has been driven by tests, not yet by a person in a real terminal. The test suite
+passes on Linux and macOS in CI (GitHub's runners), but nobody has operated pondlet by hand on
+either yet.
 
 ## In 60 seconds
 

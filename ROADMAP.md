@@ -223,38 +223,22 @@ Step 4 left these in place for them:
 
 ## Left by making CI pass on Linux and macOS (branch `wp/ci-green`)
 
-CI had failed on every push; the test suite had never run on Linux or macOS before this.
-What it found there and fixed is in the changelog. What it left:
+The test suite now passes on Windows, Linux and macOS in CI; what that work found and fixed is
+in the changelog. What it left:
 
-- **The page's terminal after a resize on Linux and macOS.** The page's screen stream takes a
-  new size only together with the output that follows it (`page/screen.rs` `follow`: the
-  `Resized` event is read when output arrives, and the model is reset to blank). ConPTY redraws
-  on a resize, so on Windows a frame at the new size always comes. On Unix a program that does
-  not redraw on `SIGWINCH` prints nothing: the page never gets a frame at the new size, and
-  when output does come the screen restarts blank. Agent CLIs redraw, so they are not hit; a
-  shell or a plain program is. Needs a decision: wake the stream on the resize itself (without
-  polling), and keep the screen's content across it rather than resetting. The check in
-  `tests/page.rs` `terminal_rows_typing_and_fit` is skipped off Windows until then, and says
-  so when it runs.
-- **A board write costs a sync to disk.** `atomic_write` syncs the file before its rename: 70 ms
-  median on GitHub's Linux runner, 17 ms on its Windows runner, 1.5 ms on macOS (where a sync
-  does not reach the platter), with single writes past 60 ms on the Windows runner. The bench
-  and `tests/page.rs` `one_protocol_and_push_latency` now assert the push less the write's own
-  time (the reply's `took_us`) and print both; the write itself has no budget. Decide whether
-  the board (and mail) need the sync, or give the write a budget of its own.
-- **A signed-in browser can still lose its connection to a flood of new sockets** (older than
-  this work; seen as a flaky `tests/page.rs` `unproven_sockets_never_keep_a_signed_in_browser_out`:
-  "no response to GET /", in 3 of 23 runs of the page tests: 1 of 12 in CI, on the Linux
-  runner; 2 of 11 here on Windows. 0 of 6 runs here of the tree before this work, too few to
-  tell the two apart).
-  The accept loop makes room by closing the oldest unproven connection that has not yet sent a
-  whole request, but "sent" means "read by its own thread": a browser's request that is already
-  in the socket, not yet read, counts as not sent, and 15 new sockets accepted in that moment
-  make it the oldest. Needs a decision on what counts as sent (a non-blocking peek for a whole
-  head, per platform) or another rule. The test is left as it is: it is the only check of that
-  promise, and it fails on Windows too.
-- **"Nothing that is Unix-only has run" (below) is partly superseded:** the whole test suite
-  now runs on Linux and macOS in CI. Still not seen: anyone operating pondlet by hand on either.
+- **Nobody has operated pondlet by hand on Linux or macOS.** Only the test suite has run there.
+- **A resize keeps the screen without reflow.** The page's screen model now takes a new size at
+  once and keeps its content as xterm does (rows cut or padded at the right, rows off the top
+  when the cursor would fall below the bottom). Wrapped lines are not re-wrapped to the new
+  width, as VTE or Windows Terminal would; a program that redraws on the resize corrects it.
+- **During a flood a signed-in browser waits its turn.** No unproven connection younger than
+  300 ms (`UNPROVEN_GRACE`) or with a request waiting unread is closed to make room, so when
+  every place is young the new connection waits instead of pushing one out. In the test (220
+  held sockets and a client opening more as fast as it can) the browser's 12 rounds took
+  2.2 s instead of 0.4 s; nothing is refused. If that wait shows up in real use, weigh a
+  shorter grace.
+- **The board write's own time has a bound only in the tests** (p95 500 ms, against the worst
+  seen of 150 ms on GitHub's Linux runner): the daemon does not watch it in use.
 
 ## Later, noted while building steps 13 to 15
 
@@ -267,10 +251,10 @@ What it found there and fixed is in the changelog. What it left:
   been tried at all.
 - **A tab in the background does not draw.** A second tab read as empty until it was shown
   (then: 21 rows, live). Older than these steps; worth a look with the hidden-tab work.
-- **Nothing that is Unix-only has run.** The process-group clean-up when an agent exits, the
-  `0700`/`0600` config tree, the socket-owner check of the client and the `/proc` start-time
-  filter pass the Linux type-check and lint and nothing more. They need a run on Linux and on
-  macOS before a release.
+- **Unix has run only under the test suite.** The process-group clean-up when an agent exits,
+  the `0700`/`0600` config tree, the socket-owner check of the client and the `/proc`
+  start-time filter now run in the test suite, which passes on Linux and macOS in CI. Nobody
+  has operated pondlet by hand on either; that is still needed before a release.
 - **`run-status` hides text by reading sentences.** What an agent may not read is taken out of
   a run's `question` and `reason` by matching the words those are built from (`" reported, and
   no wire routes it: "`, `" posted on #"`); change the wording and the text is shown again. A
@@ -291,8 +275,8 @@ What it found there and fixed is in the changelog. What it left:
   sender; mods installed before the SHA-256 digest are not run until installed again.
 - **A browser whose storage cannot be written spends its key for nothing.** The trade succeeds,
   the secret cannot be kept, and the page says the daemon is not answering. Say the real cause.
-- **`tm_gmtoff` on 32-bit Linux and on macOS was reasoned, not compiled** (`localtime.rs`
-  widens it through `Into<i64>`); only the Windows and x86_64 Linux targets are installed here.
+- **`tm_gmtoff` on 32-bit Linux was reasoned, not compiled** (`localtime.rs` widens it through
+  `Into<i64>`); x86_64 Linux and macOS are built and tested in CI, 32-bit Linux nowhere.
 - **A refused page socket may end in a reset, not a close with 1008** (a probe saw a reset).
   The page acts on the `refused` frame sent before it, so sign-out is right; the one place that
   reads a close code ("fell behind") would then reconnect by back-off instead of at once.
@@ -373,15 +357,16 @@ What it found there and fixed is in the changelog. What it left:
 - **The dashboard template's mods come from a clone of this repository**
   (`pondlet mod install examples/mods/digest`). Once the repository is public, an
   `owner/repo` path into a subfolder would let `layout apply dashboard` say one command.
-- **The `.sh` halves of the example mods** ran under Git for Windows' `sh` only; not on macOS
-  or Linux. Each README's "Checked on" line says so.
+- **The `.sh` halves of the example mods** run in `tests/examples.rs`: under Git for Windows'
+  `sh` here, and as the mods' own commands on Linux and macOS in CI. Not run by hand outside
+  the tests. Each README's "Checked on" line says so.
 - **No template for watching workflows**: it would repeat the built-in `runs`.
 - **One stall on the page was seen and not explained**: during the Chrome pass on the
   templates, with three builds running on the machine, a 200 ms timer in the page once took
   4.8 s just after `layout apply` in a terminal. Measured again across two more `layout apply`
   calls: no long task, no timer gap over 150 ms in 15 s. Not reproduced; watch for it.
 - **The still-unseen:** the TUI operated by a person in Windows Terminal or a classic console
-  window; Unix, which is compiled for and not run.
+  window; Linux and macOS operated by hand (the test suite passes there in CI).
 
 ## Later, noted while merging the page with mods
 
@@ -409,8 +394,8 @@ What it found there and fixed is in the changelog. What it left:
   acts on its *own* team's `dev` and says ok. Mods are refused instead now; for agents (whose
   working folder legitimately varies) a refusal when the folder is another team's may be
   wanted.
-- **Unix not run**: process groups, `sh` scripts and the executable bit are compiled for, not
-  run.
+- **Unix run only by the tests**: process groups, `sh` scripts and the executable bit run in
+  the test suite on Linux and macOS in CI; not operated by hand.
 
 ## Still to find out
 
@@ -462,8 +447,8 @@ What it found there and fixed is in the changelog. What it left:
 
 ## Later, noted while building step 4
 
-- **Unix and macOS were not run.** The recording stub's raw mode (`cfmakeraw`) and the
-  restart test's `SIGKILL` are written for Unix but only compiled on Windows here.
+- **Unix and macOS run only in CI.** The recording stub's raw mode (`cfmakeraw`) and the
+  restart test's `SIGKILL` run in the test suite on Linux and macOS in CI.
 - **One run at a time per workspace.** Two runs would need a run id carried into the prompt;
   not worth it before a brain exists to tell them apart.
 - **Unconfirmed mail has no "retype" verb.** It is shown, never retyped; the user can copy it
