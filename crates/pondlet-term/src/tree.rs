@@ -127,6 +127,27 @@ pub fn is_alive(pid: u32) -> bool {
                 return false;
             }
         }
+        #[cfg(target_os = "macos")]
+        {
+            // A zombie still answers signal 0; its BSD status is `SZOMB`.
+            // SAFETY: `proc_bsdinfo` is plain data, so all-zero is a valid
+            // value, and the call writes at most `size` bytes into it.
+            let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+            let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            // SAFETY: `info` is valid for writes of `size` bytes.
+            let read = unsafe {
+                libc::proc_pidinfo(
+                    pid,
+                    libc::PROC_PIDTBSDINFO,
+                    0,
+                    (&mut info as *mut libc::proc_bsdinfo).cast(),
+                    size,
+                )
+            };
+            if read == size && info.pbi_status == libc::SZOMB {
+                return false;
+            }
+        }
         true
     }
 }
@@ -419,6 +440,23 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_zombie_counts_as_gone() {
+        // Not waited on, the child stays a zombie once it ends: signal 0
+        // still finds it, and `is_alive` must not.
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while is_alive(child.id()) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "an ended child that was not waited on still reads as alive"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        child.wait().unwrap();
+    }
 
     #[test]
     fn a_child_older_than_its_parent_is_a_stranger() {
