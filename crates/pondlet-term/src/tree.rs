@@ -129,7 +129,10 @@ pub fn is_alive(pid: u32) -> bool {
         }
         #[cfg(target_os = "macos")]
         {
-            // A zombie still answers signal 0; its BSD status is `SZOMB`.
+            // A zombie still answers signal 0. Asked for its BSD info with a
+            // non-zero `arg`, XNU looks among zombies too and says `SZOMB`;
+            // a process it cannot find at all (`ESRCH`) has ended since the
+            // signal, or is a zombie that lookup skipped: gone either way.
             // SAFETY: `proc_bsdinfo` is plain data, so all-zero is a valid
             // value, and the call writes at most `size` bytes into it.
             let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
@@ -139,12 +142,16 @@ pub fn is_alive(pid: u32) -> bool {
                 libc::proc_pidinfo(
                     pid,
                     libc::PROC_PIDTBSDINFO,
-                    0,
+                    1,
                     (&mut info as *mut libc::proc_bsdinfo).cast(),
                     size,
                 )
             };
-            if read == size && info.pbi_status == libc::SZOMB {
+            if read == size {
+                if info.pbi_status == libc::SZOMB {
+                    return false;
+                }
+            } else if io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
                 return false;
             }
         }
