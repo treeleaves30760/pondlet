@@ -1078,7 +1078,8 @@ mod tests {
         let host = LogHost::new(temp.path());
         let shared = Arc::new(shared(&host));
         let clients = tracked(&shared, MAX_UNPROVEN, Duration::ZERO);
-        let opened = Instant::now();
+        // The oldest's grace is the first to end.
+        let opened = lock(&shared.conns)[&clients[0].0].opened;
         let waiter = {
             let shared = Arc::clone(&shared);
             std::thread::spawn(move || {
@@ -1090,7 +1091,7 @@ mod tests {
         // Nothing was closed while every one was within its grace: the new
         // connection waited its turn, then the oldest made room.
         assert!(
-            made.duration_since(opened) + Duration::from_millis(5) >= UNPROVEN_GRACE,
+            made.duration_since(opened) >= UNPROVEN_GRACE,
             "room made after {:?}",
             made.duration_since(opened)
         );
