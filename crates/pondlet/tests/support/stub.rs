@@ -479,10 +479,18 @@ mod rec {
             } else if echo > 0 {
                 let out = Arc::clone(&out);
                 std::thread::spawn(move || {
+                    // A line every 50 ms, looked for every 5 ms: one long
+                    // sleep can overrun (a macOS CI runner's 50 ms sleep took
+                    // up to 195 ms), and a pause as long as the delivery
+                    // rule's quiet reads as a program that stopped.
                     let until = now_ms() + echo;
+                    let mut next = now_ms();
                     while now_ms() < until {
-                        out.print(b".\r\n", "echo");
-                        std::thread::sleep(Duration::from_millis(50));
+                        if now_ms() >= next {
+                            out.print(b".\r\n", "echo");
+                            next = now_ms() + 50;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
                     }
                 });
             }

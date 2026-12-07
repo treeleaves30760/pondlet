@@ -543,16 +543,36 @@ fn the_delivery_rule_on_bytes() {
         enter.0 >= text_reads[0].0 + 250,
         "Enter before the echo ended"
     );
-    // ... but at most 1 s after the text.
-    send(&env, &mut client, "chatty", "m-chatty");
-    await_received(&env, "chatty", "m-chatty");
-    let (text_reads, enter) = delivery_reads(&env, "chatty", "m-chatty");
-    let after = enter.0 - text_reads.last().unwrap().0;
+    // ... but at most 1 s after the text. This holds only while the stub
+    // really keeps echoing: when the stub itself stalled for the rule's
+    // quiet (seen on macOS CI runners), the Enter was right and the round
+    // proves nothing, so it is tried again (at most three rounds).
+    let mut broken = Vec::new();
+    for round in 1..=3 {
+        let needle = format!("m-chatty-{round}");
+        send(&env, &mut client, "chatty", &needle);
+        await_received(&env, "chatty", &needle);
+        let (text_reads, enter) = delivery_reads(&env, "chatty", &needle);
+        let text_at = text_reads.last().unwrap().0;
+        let pause = longest_echo_pause(&env, "chatty", text_at, enter.0);
+        if pause >= pondlet_core::delivery::SEEN_QUIET_MS {
+            println!("  chatty, round {round}: the stub itself paused {pause} ms; again");
+            broken.push(pause);
+            // Its echo runs 4 s after any text: let it end first.
+            std::thread::sleep(Duration::from_millis(4500));
+            continue;
+        }
+        let after = enter.0 - text_at;
+        assert!(
+            (900..=2000).contains(&after),
+            "Enter {after} ms after the text while it kept echoing (the stub's longest \
+             pause: {pause} ms)"
+        );
+        break;
+    }
     assert!(
-        (900..=2000).contains(&after),
-        "Enter {after} ms after the text while it kept echoing (the stub's own longest \
-         pause between echoes before the Enter: {} ms)",
-        longest_echo_pause(&env, "chatty", text_reads.last().unwrap().0, enter.0)
+        broken.len() < 3,
+        "the stub could not keep echoing in three rounds (its pauses: {broken:?} ms)"
     );
 
     // Step 5: no `working` within 5 s - unconfirmed, and never typed again.
@@ -647,14 +667,35 @@ fn unconfirmed_delivery_into_a_program_that_echoes() {
 
     // A program that really turned busy while the text went in - it kept
     // printing past the echo wait - still gets no Enter.
-    let busy = send(&env, &mut client, "busy", "m-busy");
-    await_status(&env, &mut client, "busy", busy, "unconfirmed");
-    let got = received(&env, "busy");
-    let at = got.find("m-busy").expect("typed");
+    // As above, a round in which the stub itself stalled for the rule's
+    // quiet proves nothing and is tried again (at most three rounds).
+    let mut busy = 0;
+    let mut broken = Vec::new();
+    for round in 1..=3 {
+        let needle = format!("m-busy-{round}");
+        busy = send(&env, &mut client, "busy", &needle);
+        await_status(&env, &mut client, "busy", busy, "unconfirmed");
+        let got = received(&env, "busy");
+        let at = got.find(&needle).expect("typed");
+        if !got[at..].contains('\r') {
+            break;
+        }
+        let (text_reads, enter) = delivery_reads(&env, "busy", &needle);
+        let text_at = text_reads.last().unwrap().0;
+        let pause = longest_echo_pause(&env, "busy", text_at, enter.0);
+        assert!(
+            pause >= pondlet_core::delivery::SEEN_QUIET_MS,
+            "Enter pressed into it: {got:?} (the stub's longest pause before the Enter: \
+             {pause} ms)"
+        );
+        println!("  busy, round {round}: the stub itself paused {pause} ms; again");
+        broken.push(pause);
+        // Its echo runs 3 s after any text: let it end first.
+        std::thread::sleep(Duration::from_millis(3500));
+    }
     assert!(
-        !got[at..].contains('\r'),
-        "Enter pressed into it: {got:?} (the stub's own longest pause between echoes: {} ms)",
-        longest_echo_pause(&env, "busy", 0, u64::MAX)
+        broken.len() < 3,
+        "the stub could not keep printing in three rounds (its pauses: {broken:?} ms)"
     );
     let note = view(&env, &mut client, "busy")
         .inbox
