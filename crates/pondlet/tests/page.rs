@@ -1180,17 +1180,22 @@ fn one_protocol_and_push_latency() {
     // A push: the page's subscription gets the event the TUI's would.
     let sub = ws.send_req("subscribe", Some(json!({ "topics": ["board"] })));
     assert_eq!(ws.reply(sub)["ok"], true);
+    // The push is timed less the daemon's own time making the change (the
+    // write and its sync to disk, the reply's `took_us`), as in the bench: a
+    // CI runner's disk can take longer than the budget on its own.
     let mut latencies = Vec::new();
+    let mut whole = Vec::new();
+    let mut writes = Vec::new();
     for round in 0..40 {
         let started = Instant::now();
-        pipe(
-            &mut user,
-            &Request::BoardWrite {
+        let reply = user
+            .request(&Request::BoardWrite {
                 dir: Some(dir.clone()),
                 mode: BoardMode::Append,
                 markdown: format!("- line {round}"),
-            },
-        );
+            })
+            .expect("the pipe's answer");
+        let write = Duration::from_micros(reply.took_us);
         loop {
             let frame = ws.next_json(QUICK).expect("the board event");
             if frame["t"] == "event" && frame["topic"] == "board" {
@@ -1198,13 +1203,18 @@ fn one_protocol_and_push_latency() {
                 break;
             }
         }
-        latencies.push(started.elapsed());
+        let elapsed = started.elapsed();
+        whole.push(elapsed);
+        writes.push(write);
+        latencies.push(elapsed.saturating_sub(write));
     }
     let median = support::median_ms(&mut latencies);
     let p95 = support::percentile_ms(&mut latencies, 95);
+    let whole_p95 = support::percentile_ms(&mut whole, 95);
+    let write_p95 = support::percentile_ms(&mut writes, 95);
     let spawn = spawn_baseline();
     println!(
-        "  change (board-write on the pipe) → event frame on the page: median {median:.2} ms, p95 {p95:.2} ms (40 rounds; spawn baseline {spawn:.0} ms)"
+        "  change (board-write on the pipe) → event frame on the page, less the write itself: median {median:.2} ms, p95 {p95:.2} ms (40 rounds; the whole path p95 {whole_p95:.2} ms, the write and its sync p95 {write_p95:.2} ms; spawn baseline {spawn:.0} ms)"
     );
     assert!(
         p95 <= 50.0,
