@@ -158,7 +158,8 @@ panel whose mod is not installed says so, with the command that installs it.
   (as `send --raw`); Ctrl-] gives the keys back to the page. A terminal is shown at its own size,
   scaled to its box: down to fit (not below 60 %, scrolled past that) and up to fill it, to at
   most 19.5 px text ([Sizes](#sizes)); the page never resizes it by itself. "fit" resizes the
-  agent's terminal to the box.
+  agent's terminal to the box, and the page shows it at the new size at once, its text kept,
+  whether or not the program draws itself again.
 - **Splits** can be dragged (or moved with the arrow keys on the gutter). That changes the
   arrangement in this browser tab only; "Save this arrangement as…" writes it to your layouts
   folder.

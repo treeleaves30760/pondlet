@@ -324,7 +324,9 @@ colour is `null` (the terminal's own), 0-255 (the 256-colour palette, 0-15 the n
 or `"#rrggbb"`. `flags`: bold 1, dim 2, italic 4, underline 8, inverse 16, strike 32, wide 64
 (each character of the run takes two cells). The first frame, one after a resize and one after
 the client fell behind are `full`; the others carry only the rows that changed since the last
-frame sent. `cursor` (`[row, col]`) is absent while the program hides it. Frames are composed
+frame sent. A resize sends its full frame at once, whether or not the program draws itself
+again, with the screen's content kept as a terminal keeps it (rows cut or padded at the right;
+rows off the top when the cursor would fall below the new bottom). `cursor` (`[row, col]`) is absent while the program hides it. Frames are composed
 when they can be sent, at most one per 16 ms per terminal, so a flood sends the latest screen,
 not a backlog. It does not resize the terminal and is not "seen"; like `preview`, an idle stream
 costs the daemon one wake per 30 s of quiet. `exit` / `end` end it.

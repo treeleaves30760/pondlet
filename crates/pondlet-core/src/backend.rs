@@ -249,6 +249,15 @@ pub trait Backend: Send + Sync {
     /// [`ByteStream::replay`] with no gap and no overlap between the two.
     fn subscribe(&self, id: &TerminalId) -> Result<ByteStream, BackendError>;
 
+    /// [`Self::subscribe`], and told of every resize of the terminal: an
+    /// empty chunk arrives after the [`Change::Resized`] event is sent, so a
+    /// follower that also reads the events learns of a new size at once,
+    /// whether or not the program prints. A backend that cannot wake its
+    /// subscribers gives a plain subscription.
+    fn subscribe_resizes(&self, id: &TerminalId) -> Result<ByteStream, BackendError> {
+        self.subscribe(id)
+    }
+
     /// Writes raw bytes to the terminal's input, exactly as given.
     fn send(&self, id: &TerminalId, bytes: &[u8]) -> Result<(), BackendError>;
 
@@ -310,6 +319,8 @@ struct StreamShared {
     queued: AtomicUsize,
     lagged: AtomicBool,
     limit: usize,
+    /// Opened with [`byte_channel_resizes`]: [`ByteSender::wake`] reaches it.
+    resizes: bool,
 }
 
 /// The receiving end of one subscription to a terminal's output.
@@ -332,11 +343,23 @@ pub struct ByteSender {
 /// ([`RecvError::Lagged`]) rather than growing the daemon's memory without
 /// bound or slowing the terminal down for every other subscriber.
 pub fn byte_channel(replay: Vec<u8>, limit: usize) -> (ByteSender, ByteStream) {
+    channel(replay, limit, false)
+}
+
+/// [`byte_channel`] for a subscriber told of resizes
+/// ([`Backend::subscribe_resizes`]): [`ByteSender::wake`] gives it an empty
+/// chunk. No other subscriber ever reads an empty chunk.
+pub fn byte_channel_resizes(replay: Vec<u8>, limit: usize) -> (ByteSender, ByteStream) {
+    channel(replay, limit, true)
+}
+
+fn channel(replay: Vec<u8>, limit: usize, resizes: bool) -> (ByteSender, ByteStream) {
     let (tx, rx) = mpsc::channel();
     let shared = Arc::new(StreamShared {
         queued: AtomicUsize::new(0),
         lagged: AtomicBool::new(false),
         limit,
+        resizes,
     });
     (
         ByteSender {
@@ -367,6 +390,16 @@ impl ByteSender {
             return false;
         }
         self.tx.send(chunk.to_vec()).is_ok()
+    }
+
+    /// After a resize: an empty chunk to a subscriber that asked for them
+    /// ([`byte_channel_resizes`]), nothing to any other. Returns `false` as
+    /// [`Self::send`] does.
+    pub fn wake(&self) -> bool {
+        if self.shared.lagged.load(Ordering::Relaxed) {
+            return false;
+        }
+        !self.shared.resizes || self.tx.send(Vec::new()).is_ok()
     }
 }
 
@@ -430,6 +463,20 @@ mod tests {
         assert_eq!(rx.recv().unwrap(), b"a");
         assert_eq!(rx.recv_timeout(Duration::from_secs(1)).unwrap(), b"bc");
         assert_eq!(rx.recv(), Err(RecvError::Closed));
+    }
+
+    #[test]
+    fn only_a_subscriber_told_of_resizes_is_woken() {
+        let (plain_tx, plain) = byte_channel(Vec::new(), 1024);
+        let (told_tx, told) = byte_channel_resizes(Vec::new(), 1024);
+        assert!(plain_tx.wake());
+        assert!(told_tx.wake());
+        assert!(plain_tx.send(b"x"));
+        // The plain one reads the output and never an empty chunk.
+        assert_eq!(plain.recv().unwrap(), b"x");
+        assert_eq!(told.recv().unwrap(), b"");
+        drop(told_tx);
+        assert_eq!(told.recv(), Err(RecvError::Closed));
     }
 
     #[test]

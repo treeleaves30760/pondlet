@@ -37,7 +37,7 @@ pub mod team;
 pub use backend::{
     Backend, BackendError, BackendEvent, ByteSender, ByteStream, Capabilities, Change, EventStream,
     ExitStatus, JournalChunk, RecvError, Size, Snapshot, TerminalId, TerminalInfo, TerminalSpec,
-    byte_channel,
+    byte_channel, byte_channel_resizes,
 };
 pub use launcher::{Launch, LaunchError, Launcher, RawLauncher};
 pub use run::{LoopTrip, Refused, RunOutcome, RunRecord};

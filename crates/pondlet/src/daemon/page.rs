@@ -47,7 +47,7 @@ impl crate::page::Host for PageHost {
     }
 
     fn resubscribe(&self, terminal: &TerminalId) -> Result<ByteStream, String> {
-        Backend::subscribe(&*self.0.backend, terminal).map_err(|error| error.to_string())
+        Backend::subscribe_resizes(&*self.0.backend, terminal).map_err(|error| error.to_string())
     }
 
     fn stop_daemon(&self) {
@@ -357,7 +357,9 @@ impl Daemon {
     ) -> Result<crate::page::Terminal, ErrorBody> {
         let (id, size) = self.preview_target(caller, dir, agent)?;
         let events = Backend::events(&*self.backend).ok();
-        let stream = Backend::subscribe(&*self.backend, &id).map_err(failed)?;
+        // Told of resizes: the screen takes a new size at once (see
+        // `page::screen::follow`).
+        let stream = Backend::subscribe_resizes(&*self.backend, &id).map_err(failed)?;
         Ok(crate::page::Terminal {
             id,
             size,

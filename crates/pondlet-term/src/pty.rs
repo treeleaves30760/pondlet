@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 use pondlet_core::{
     Backend, BackendError, BackendEvent, ByteSender, ByteStream, Capabilities, Change, EventStream,
     ExitStatus, Observation, ObservationSink, Size, Source, SourceError, StateSource, TerminalId,
-    TerminalInfo, TerminalSpec, byte_channel, now_ms,
+    TerminalInfo, TerminalSpec, byte_channel, byte_channel_resizes, now_ms,
 };
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
@@ -452,6 +452,18 @@ impl Backend for PtyBackend {
         Ok(stream)
     }
 
+    fn subscribe_resizes(&self, id: &TerminalId) -> Result<ByteStream, BackendError> {
+        let terminal = self.inner.terminal(id)?;
+        let mut output = lock(&terminal.output);
+        if output.closed {
+            return Err(BackendError::NotFound(id.clone()));
+        }
+        let replay: Vec<u8> = output.ring.iter().copied().collect();
+        let (sender, stream) = byte_channel_resizes(replay, self.inner.options.subscriber_limit);
+        output.subscribers.push(sender);
+        Ok(stream)
+    }
+
     fn send(&self, id: &TerminalId, bytes: &[u8]) -> Result<(), BackendError> {
         let terminal = self.inner.terminal(id)?;
         let mut writer = lock(&terminal.writer);
@@ -486,6 +498,8 @@ impl Backend for PtyBackend {
             pid: terminal.pid(),
             change: Change::Resized { size },
         });
+        // After the event: a follower woken here finds it waiting.
+        lock(&terminal.output).subscribers.retain(ByteSender::wake);
         Ok(())
     }
 

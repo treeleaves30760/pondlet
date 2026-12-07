@@ -153,8 +153,15 @@ impl ScreenModel {
         self.changed = true;
     }
 
-    /// A new size, or output that cannot be followed (the client fell
-    /// behind): start afresh; the next frame is full.
+    /// A new size: the screen is resized the way a terminal resizes, its
+    /// content kept ([`Screen::resize`]); the next frame is full.
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        self.screen.resize(cols, rows);
+        self.changed = true;
+    }
+
+    /// Output that cannot be followed (the client fell behind): start
+    /// afresh; the next frame is full.
     pub fn reset(&mut self, cols: u16, rows: u16) {
         self.screen = Screen::new(cols, rows);
         self.sent = None;
@@ -239,6 +246,13 @@ pub enum Ended {
 /// calling `changed` after each batch of output (everything already
 /// waiting is read first, so a flood is one batch). Waits on the output
 /// itself; with none, wakes once per [`IDLE_CHECK`] to look at `stop`.
+///
+/// A resize wakes it too: the stream is one told of resizes
+/// ([`pondlet_core::Backend::subscribe_resizes`]), whose empty chunk follows
+/// the `Resized` event, so the model takes the new size - its content kept -
+/// and a full frame at that size goes out at once, whether or not the
+/// program redraws (ConPTY does; a Unix program that ignores `SIGWINCH`
+/// prints nothing).
 pub fn follow(
     host: &dyn Host,
     source: Terminal,
@@ -292,7 +306,8 @@ pub fn follow(
         };
         {
             let mut model = lock(model);
-            // A resize comes before the output that redraws for it.
+            // A resize comes before the output that redraws for it (and
+            // an empty chunk is only the wake that follows a resize).
             if let Some(events) = &events {
                 while let Ok(event) = events.try_recv() {
                     if let BackendEvent::Changed {
@@ -302,7 +317,7 @@ pub fn follow(
                     } = event
                         && changed_id == id
                     {
-                        model.reset(size.cols, size.rows);
+                        model.resize(size.cols, size.rows);
                     }
                 }
             }

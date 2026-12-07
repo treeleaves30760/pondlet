@@ -244,6 +244,46 @@ impl Screen {
         )
     }
 
+    /// A new size, the content kept as a terminal keeps it (xterm's way, no
+    /// reflow): each row cut or padded at its right (a wide character cut
+    /// in half becomes a blank); rows go off the top - into the scrollback
+    /// on the main screen - when the cursor would fall below the new
+    /// bottom, else off the bottom; new rows come blank at the bottom. The
+    /// cursor stays on the same text, held on the screen; the scroll region
+    /// becomes the whole screen. Limited as [`Screen::new`] is.
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        let cols = usize::from(cols).clamp(1, MAX_COLS);
+        let rows = usize::from(rows).clamp(1, MAX_CELLS / cols);
+        if (cols, rows) == (self.cols, self.rows) {
+            return;
+        }
+        let shift = (self.row + 1).saturating_sub(rows);
+        let gone = fit_grid(&mut self.grid, cols, rows, shift);
+        if self.saved_main.is_none() {
+            for line in gone {
+                self.scrollback.push_back(line);
+                if self.scrollback.len() > MAX_SCROLLBACK {
+                    self.scrollback.pop_front();
+                }
+            }
+        }
+        if let Some((main, row, col)) = &mut self.saved_main {
+            let main_shift = (*row + 1).saturating_sub(rows);
+            fit_grid(main, cols, rows, main_shift);
+            *row -= main_shift;
+            *col = (*col).min(cols - 1);
+        }
+        self.row -= shift;
+        self.col = self.col.min(cols - 1);
+        let (saved_row, saved_col, pen) = self.saved_cursor;
+        self.saved_cursor = (saved_row.min(rows - 1), saved_col.min(cols - 1), pen);
+        self.wrap_pending = false;
+        self.cols = cols;
+        self.rows = rows;
+        self.top = 0;
+        self.bottom = rows - 1;
+    }
+
     /// *(step 7)* One visible row's cells (the right half of a wide
     /// character is `'\0'`). An index past the bottom is an empty slice.
     pub fn row_cells(&self, row: usize) -> &[Cell] {
@@ -904,6 +944,29 @@ const ABSENT: u32 = u32::MAX;
 const MAX_GROUPS: usize = 33;
 const MAX_PARTS: usize = 6;
 
+/// [`Screen::resize`] for one grid: `shift` rows off the top (their text
+/// returned, oldest first), then rows cut or added at the bottom, each row
+/// cut or padded at its right.
+fn fit_grid(grid: &mut Grid, cols: usize, rows: usize, shift: usize) -> Vec<String> {
+    let gone: Vec<String> = grid
+        .cells
+        .drain(..shift.min(grid.cells.len()))
+        .map(|row| line_text(&row))
+        .collect();
+    grid.cells.truncate(rows);
+    for row in &mut grid.cells {
+        // The left half of a wide character whose right half is cut off.
+        if row.len() > cols && cols > 0 && row[cols].ch == CONTINUATION {
+            row[cols - 1] = Cell::BLANK;
+        }
+        row.resize(cols, Cell::BLANK);
+    }
+    while grid.cells.len() < rows {
+        grid.cells.push(vec![Cell::BLANK; cols]);
+    }
+    gone
+}
+
 fn line_text(row: &[Cell]) -> String {
     // Up to the last cell with text: one allocation, nothing to trim after.
     let end = row
@@ -1352,6 +1415,69 @@ mod tests {
             }
         }
         assert!(fed >= 300_000, "{fed}");
+    }
+
+    #[test]
+    fn a_resize_keeps_the_screen() {
+        // Wider and taller: the text stays where it was, new room is blank.
+        let mut wide = screen(10, 3, b"one\r\ntwo\x1b[31mX");
+        wide.resize(20, 5);
+        assert_eq!(wide.size(), (20, 5));
+        assert_eq!(wide.rows(), ["one", "twoX", "", "", ""]);
+        assert_eq!(wide.cursor(), (1, 4));
+        wide.feed(b"Y");
+        assert_eq!(wide.rows()[1], "twoXY");
+
+        // Shorter with the cursor low: the top rows go to the scrollback.
+        let mut short = screen(10, 4, b"a\r\nb\r\nc\r\nd");
+        short.resize(10, 2);
+        assert_eq!(short.rows(), ["c", "d"]);
+        assert_eq!(short.cursor(), (1, 1));
+        assert_eq!(short.lines(10), ["a", "b", "c", "d"]);
+
+        // Shorter with the cursor high: the bottom rows go.
+        let mut top = screen(10, 4, b"a\r\nb\r\nc\x1b[1;1H");
+        top.resize(10, 2);
+        assert_eq!(top.rows(), ["a", "b"]);
+        assert_eq!(top.cursor(), (0, 0));
+
+        // Narrower: rows cut at the right, a wide character cut in half
+        // is blank, the cursor held on the screen.
+        let mut narrow = screen(10, 2, "abc你\r\nhello".as_bytes());
+        narrow.resize(4, 2);
+        assert_eq!(narrow.rows(), ["abc", "hell"]);
+        assert_eq!(narrow.cursor(), (1, 3));
+
+        // On the alternate screen, the main one is kept at the new size.
+        let mut alt = screen(10, 3, b"main\x1b[?1049hfull");
+        alt.resize(12, 2);
+        assert_eq!(alt.rows()[0], "full");
+        alt.feed(b"\x1b[?1049l");
+        assert_eq!(alt.rows()[0], "main");
+        assert_eq!(alt.size(), (12, 2));
+    }
+
+    #[test]
+    fn random_resizes_keep_the_invariants() {
+        let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+        let mut piece = Vec::new();
+        let mut screen = Screen::new(80, 24);
+        for step in 0..20_000 {
+            if step % 50 == 0 {
+                let cols = (rng.next() % 140 + 1) as u16;
+                let rows = (rng.next() % 60 + 1) as u16;
+                screen.resize(cols, rows);
+                assert_invariants(&screen, &|| {
+                    format!("step {step}: resized to {cols}x{rows}")
+                });
+            }
+            let (cols, rows) = screen.size();
+            generated(&mut rng, usize::from(cols), usize::from(rows), &mut piece);
+            screen.feed(&piece);
+            if step % 7 == 0 {
+                assert_invariants(&screen, &|| format!("step {step}"));
+            }
+        }
     }
 
     #[test]
