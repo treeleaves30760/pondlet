@@ -1,0 +1,178 @@
+/*
+ * The marketing site's look (pondlet-website, src/styles/tokens.css): a garden pond, wet stone
+ * by day and deep water by night. Teal is the water and the links; koi red the one warning
+ * colour; ginkgo the caution. Text is set in Recursive (OFL, fonts/OFL.txt), the marketing
+ * site's own subset of it, served from this site: Casual for headings as there, Linear for text.
+ * Code blocks keep the system's monospace face, so the terminal captures' box drawing lines up.
+ */
+@font-face {
+  font-family: 'Recursive Pond';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 800;
+  src: url('./fonts/recursive.woff2') format('woff2-variations'), url('./fonts/recursive.woff2') format('woff2');
+  unicode-range: U+0020-007E, U+00D7, U+00E9, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+00B7, U+2190, U+2192;
+}
+
+:root {
+  --vp-font-family-base: 'Recursive Pond', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --vp-font-family-mono: ui-monospace, 'Cascadia Mono', 'Cascadia Code', Consolas, 'SF Mono', Menlo,
+    'DejaVu Sans Mono', 'Liberation Mono', monospace;
+
+  --vp-c-bg: #f1f3ee;
+  --vp-c-bg-alt: #e6eae3;
+  --vp-c-bg-elv: #f1f3ee;
+  --vp-c-bg-soft: #e6eae3;
+
+  --vp-c-text-1: #0f2e2c;
+  --vp-c-text-2: #3d5753;
+  --vp-c-text-3: #4f6460;
+
+  --vp-c-divider: #c3cdc4;
+  --vp-c-border: #a9b6ad;
+  --vp-c-gutter: #dce2da;
+
+  --vp-c-default-1: #c3cdc4;
+  --vp-c-default-2: #cfd7cf;
+  --vp-c-default-3: #dce2da;
+  --vp-c-default-soft: rgb(36 95 88 / 0.09);
+
+  --vp-c-brand-1: #245f58;
+  --vp-c-brand-2: #1f5650;
+  --vp-c-brand-3: #245f58;
+  --vp-c-brand-soft: rgb(36 95 88 / 0.13);
+
+  --vp-c-warning-1: #7c5a0e;
+  --vp-c-warning-2: #6c4e0c;
+  --vp-c-warning-3: #d9a520;
+  --vp-c-warning-soft: rgb(217 165 32 / 0.16);
+
+  --vp-c-danger-1: #b2341b;
+  --vp-c-danger-2: #9e2e18;
+  --vp-c-danger-3: #d24426;
+  --vp-c-danger-soft: rgb(210 68 38 / 0.12);
+
+  --vp-c-caution-1: var(--vp-c-danger-1);
+  --vp-c-caution-2: var(--vp-c-danger-2);
+  --vp-c-caution-3: var(--vp-c-danger-3);
+  --vp-c-caution-soft: var(--vp-c-danger-soft);
+
+  --vp-c-important-1: #4d6229;
+  --vp-c-important-2: #435624;
+  --vp-c-important-3: #5e7633;
+  --vp-c-important-soft: rgb(94 118 51 / 0.14);
+
+  --vp-code-color: #1f5650;
+  --vp-code-bg: rgb(36 95 88 / 0.09);
+  --vp-code-block-bg: #e6eae3;
+
+  --vp-button-brand-bg: #245f58;
+  --vp-button-brand-hover-bg: #1f5650;
+  --vp-button-brand-active-bg: #1a4a45;
+
+  --vp-local-search-highlight-bg: #245f58;
+  --vp-local-search-highlight-text: #f1f3ee;
+
+  --vp-sidebar-bg-color: #e6eae3;
+  --vp-nav-logo-height: 28px;
+}
+
+.dark {
+  --vp-c-bg: #0a1918;
+  --vp-c-bg-alt: #0e2220;
+  --vp-c-bg-elv: #102523;
+  --vp-c-bg-soft: #102523;
+
+  --vp-c-text-1: #dde8e2;
+  --vp-c-text-2: #a3bab3;
+  --vp-c-text-3: #82998f;
+
+  --vp-c-divider: #213b38;
+  --vp-c-border: #2e504c;
+  --vp-c-gutter: #061110;
+
+  --vp-c-default-1: #2e504c;
+  --vp-c-default-2: #264541;
+  --vp-c-default-3: #213b38;
+  --vp-c-default-soft: rgb(124 198 185 / 0.1);
+
+  --vp-c-brand-1: #7cc6b9;
+  --vp-c-brand-2: #8fd2c5;
+  --vp-c-brand-3: #245f58;
+  --vp-c-brand-soft: rgb(124 198 185 / 0.14);
+
+  --vp-c-warning-1: #e9bd4c;
+  --vp-c-warning-2: #e2b33a;
+  --vp-c-warning-3: #9a6f0c;
+  --vp-c-warning-soft: rgb(233 189 76 / 0.14);
+
+  --vp-c-danger-1: #ff8466;
+  --vp-c-danger-2: #ff9c84;
+  --vp-c-danger-3: #e65a3a;
+  --vp-c-danger-soft: rgb(255 132 102 / 0.14);
+
+  --vp-c-important-1: #a5c07a;
+  --vp-c-important-2: #b5cd8e;
+  --vp-c-important-3: #2f4a26;
+  --vp-c-important-soft: rgb(165 192 122 / 0.14);
+
+  --vp-code-color: #8fd2c5;
+  --vp-code-bg: rgb(124 198 185 / 0.1);
+  --vp-code-block-bg: #061110;
+
+  --vp-button-brand-bg: #245f58;
+  --vp-button-brand-hover-bg: #2b6b64;
+  --vp-button-brand-active-bg: #1f5650;
+
+  --vp-local-search-highlight-bg: #7cc6b9;
+  --vp-local-search-highlight-text: #0a1918;
+
+  --vp-sidebar-bg-color: #0e2220;
+}
+
+body {
+  font-variation-settings: 'CASL' 0, 'MONO' 0;
+}
+
+/* Headings and the site's name in the marketing site's brush: Recursive's Casual axis. */
+.vp-doc :is(h1, h2, h3, h4),
+.VPNavBarTitle .title,
+.VPSidebarItem.level-0 > .item .text {
+  font-variation-settings: 'CASL' 1, 'MONO' 0;
+}
+
+.vp-doc h1 {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.vp-doc :is(h2, h3) {
+  font-weight: 640;
+}
+
+.VPNavBarTitle .title {
+  font-weight: 650;
+  font-size: 18px;
+}
+
+/* Inline code in Recursive's monospace, as the marketing site sets code. */
+.vp-doc :not(pre) > code {
+  font-family: 'Recursive Pond', var(--vp-font-family-mono);
+  font-variation-settings: 'MONO' 1, 'CASL' 0;
+}
+
+/* A reading measure for prose; tables and code may use the full column. */
+.vp-doc :is(p, li) {
+  max-width: 76ch;
+}
+
+/* Wide tables scroll inside themselves instead of widening a phone's page. */
+.vp-doc table {
+  display: block;
+  overflow-x: auto;
+}
+
+:focus-visible {
+  outline: 2px solid var(--vp-c-danger-1);
+  outline-offset: 2px;
+}

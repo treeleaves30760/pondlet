@@ -1,0 +1,5 @@
+# The documentation of pondlet. Every page may be crawled; the sitemap lists them.
+User-agent: *
+Allow: /
+
+Sitemap: https://treeleaves30760.github.io/pondlet/sitemap.xml

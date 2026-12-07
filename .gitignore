@@ -1,3 +1,7 @@
 /target
 **/*.rs.bk
 *.pdb
+# The documentation site's tooling (docs/package.json): its packages, cache and build.
+/docs/node_modules/
+/docs/.vitepress/cache/
+/docs/.vitepress/dist/
