@@ -896,10 +896,16 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
         let endpoint = endpoint_for(temp.path()).unwrap();
+        // A folder that was left open to others is narrowed first: the bind
+        // no longer narrows the process's mask, so the folder is what keeps
+        // others from the socket until it is made 0600.
+        let dir = endpoint.path.parent().unwrap();
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _listener = Listener::bind(&endpoint).unwrap();
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&endpoint.path), 0o600);
-        assert_eq!(mode(endpoint.path.parent().unwrap()), 0o700);
+        assert_eq!(mode(dir), 0o700);
     }
 
     /// The client checks the folder and the peer before it sends anything:

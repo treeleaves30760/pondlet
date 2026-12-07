@@ -129,8 +129,13 @@ pub struct Options {
 
 /// How long a connection with the credential of an agent being started
 /// waits for the agent to be recorded. `up` records its agents once the last
-/// has started, and creating a process can take seconds on a loaded
-/// machine; `pondlet hook` gives up after 2 s on its own.
+/// has started, and creating a process can take seconds each on a loaded
+/// machine. The hold is longer than `pondlet hook`'s own 2 s on purpose: the
+/// hook is not the only client with that credential - every `pondlet`
+/// command the agent runs (`report`, `send`, `board`) carries it and waits
+/// for its answer without such a box - so the server waits as long as a
+/// start can take, and a hook simply stops waiting first. A daemon that is
+/// stopping ends every hold at once.
 const STARTING_HOLD: Duration = Duration::from_secs(30);
 
 fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1095,6 +1100,7 @@ impl Daemon {
                     .wait_timeout_while(registry, left, |registry| {
                         registry.by_token(token).is_none()
                             && registry.starting_until(token).is_some()
+                            && !self.stopping.load(Ordering::SeqCst)
                     })
                     .unwrap_or_else(PoisonError::into_inner)
                     .0
@@ -1393,6 +1399,11 @@ impl Daemon {
     /// Stops the daemon; `stopping` is already set (by this call's caller).
     fn shut_down(&self, reason: &str) {
         self.log(&format!("stopping: {reason}"));
+        // A connection waiting for a starting agent's record stops waiting.
+        {
+            let _registry = lock(&self.registry);
+            self.recorded.notify_all();
+        }
         // *(step 7)* Pages are told, sessions end, the port is freed.
         self.page.stop("the daemon is stopping");
         self.cancel_all_brains();
