@@ -1,0 +1,83 @@
+# The documentation site (docs/, VitePress), served by GitHub Pages at
+# https://treeleaves30760.github.io/pondlet/.
+#
+# A pull request that touches docs/ builds the site and checks it (dead links and anchors, the
+# sitemap, each page's head, no request to another server); nothing is deployed.
+# A push to main that touches docs/ or this file builds, checks and deploys it, as does a run
+# started by hand on main (Actions > docs > Run workflow).
+#
+# Needs, once: Settings > Pages > Build and deployment > Source: "GitHub Actions".
+name: docs
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+# Nothing more than reading the repository, unless a job says otherwise.
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the build in progress.
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history: each page's "last changed" date and the sitemap's lastmod come
+          # from the last commit that touched its file.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - name: npm ci
+        run: npm ci
+      - name: Build (fails on a link to a page or a repository file that does not exist)
+        run: npm run build
+      - name: Check the built site
+        run: npm run check
+      - name: Upload the site for Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/.vitepress/dist
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    # What a Pages deployment needs, and only in this job.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One deployment at a time; one that has started is never cancelled halfway.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Check that Pages is enabled
+        uses: actions/configure-pages@v6
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

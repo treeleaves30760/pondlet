@@ -195,7 +195,7 @@ export default defineConfig({
               continue
             }
             if (!existsSync(absolute)) {
-              throw new Error(`${relative(repoDir, file)}: the link (${href}) points at nothing`)
+              throw new Error(`${relative(repoDir, file).split(sep).join("/")}: the link (${href}) points at nothing`)
             }
             const path = relative(repoDir, absolute).split(sep).join('/')
             const kind = statSync(absolute).isDirectory() ? 'tree' : 'blob'
