@@ -7,7 +7,8 @@
 //! lossily as UTF-8 elsewhere.
 //!
 //! The short-tail rule needs to know about the cut: an output that ends in a
-//! code-page letter such as `café` (`café` in Windows-1252) is also UTF-8
+//! code-page letter, such as the bytes `caf` and `0xE9` (`café` in
+//! Windows-1252), is also UTF-8
 //! cut short, and when nothing was cut the code page is the right reading.
 
 /// `bytes` as text: UTF-8 if it is, else the system's code page. `cut` says
@@ -80,7 +81,7 @@ mod tests {
 
     #[test]
     fn an_incomplete_last_character_is_not_utf8_when_nothing_was_cut() {
-        // `café` is `café` in Windows-1252 and also `caf` plus the first
+        // `caf` and `0xE9` are `café` in Windows-1252, and also `caf` plus the first
         // byte of a three-byte UTF-8 sequence. Not cut: it is not UTF-8, so
         // the last byte is read (by the code page on Windows) and not dropped.
         let decoded = decode(&[0x63, 0x61, 0x66, 0xE9], false);

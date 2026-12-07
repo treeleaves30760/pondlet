@@ -210,6 +210,22 @@ fn assert_not_received(env: &Env, name: &str, needle: &str, quiet: Duration) {
 /// A stub's read: when, and the bytes.
 type Read = (u64, Vec<u8>);
 
+/// The longest time between two lines the stub printed as `echo` within
+/// `from..until` (its own clock): a pause the delivery rule may take for
+/// quiet. For a failure's message only.
+fn longest_echo_pause(env: &Env, name: &str, from: u64, until: u64) -> u64 {
+    let echoes: Vec<u64> = printed(env, name)
+        .into_iter()
+        .filter(|(at, note)| note == "echo" && (from..until).contains(at))
+        .map(|(at, _)| at)
+        .collect();
+    echoes
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .max()
+        .unwrap_or(0)
+}
+
 fn delivery_reads(env: &Env, name: &str, needle: &str) -> (Vec<Read>, Read) {
     let deadline = Instant::now() + SLOW;
     loop {
@@ -534,7 +550,9 @@ fn the_delivery_rule_on_bytes() {
     let after = enter.0 - text_reads.last().unwrap().0;
     assert!(
         (900..=2000).contains(&after),
-        "Enter {after} ms after the text while it kept echoing"
+        "Enter {after} ms after the text while it kept echoing (the stub's own longest \
+         pause between echoes before the Enter: {} ms)",
+        longest_echo_pause(&env, "chatty", text_reads.last().unwrap().0, enter.0)
     );
 
     // Step 5: no `working` within 5 s - unconfirmed, and never typed again.
@@ -633,7 +651,11 @@ fn unconfirmed_delivery_into_a_program_that_echoes() {
     await_status(&env, &mut client, "busy", busy, "unconfirmed");
     let got = received(&env, "busy");
     let at = got.find("m-busy").expect("typed");
-    assert!(!got[at..].contains('\r'), "Enter pressed into it: {got:?}");
+    assert!(
+        !got[at..].contains('\r'),
+        "Enter pressed into it: {got:?} (the stub's own longest pause between echoes: {} ms)",
+        longest_echo_pause(&env, "busy", 0, u64::MAX)
+    );
     let note = view(&env, &mut client, "busy")
         .inbox
         .messages
