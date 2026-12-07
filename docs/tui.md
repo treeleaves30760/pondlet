@@ -1,3 +1,7 @@
+---
+title: "The TUI: pondlet in a terminal"
+---
+
 # The TUI
 
 `pondlet tui` - or bare `pondlet` at a terminal - shows the team on one screen: the agents as a
@@ -165,7 +169,7 @@ header ("a run waits on you"), in the footer (the run and the question), and in 
 Your next message (`m` to an agent or the conductor, `c` to a channel) resumes it.
 
 A run whose message the loop guard held waits first on its top agent: the `runs` panel says
-"waiting on <top agent>: …" and its log has a `held` line; the header and footer stay quiet,
+"waiting on \<top agent>: …" and its log has a `held` line; the header and footer stay quiet,
 since nothing is asked of you yet. If the top agent cannot or does not step in, the run waits on
 you as above ([top-agent.md](top-agent.md#when-the-loop-guard-holds-a-message)).
 

@@ -1,3 +1,7 @@
+---
+description: "A pondlet mod is a folder with a manifest that adds actions, event hooks and panels, run as you with a credential that carries only the permissions it declares."
+---
+
 # Mods
 
 A **mod** is a folder with a manifest, `pondlet-mod.toml`, and the files its commands use. It can

@@ -1,3 +1,7 @@
+---
+description: "How the pondlet CLI, the TUI and agent hooks talk to the pondlet serve daemon: endpoint, framing, hello, scopes, requests, streams and versioning."
+---
+
 # The IPC protocol
 
 How the `pondlet` CLI - and the TUI, the agents through it, and their CLIs' hooks (`pondlet hook`) - talks to `pondlet serve`.

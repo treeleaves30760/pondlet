@@ -1,3 +1,7 @@
+---
+description: "The words pondlet uses: team, daemon, top agent, hierarchy, scopes, inbox and the delivery rule, reports, channels, wires, workflows, runs, the board."
+---
+
 # Concepts
 
 This page defines the words the rest of the documentation uses. Where pondlet shares a word

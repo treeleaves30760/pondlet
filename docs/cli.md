@@ -1,3 +1,7 @@
+---
+description: "Every command and flag of the pondlet command line, each with a real example: init, check, up, send, run, tui, page, serve, mod, layout and the rest."
+---
+
 # Command reference
 
 Every command of `pondlet`, its flags, and a real example. `pondlet <command> --help` says the

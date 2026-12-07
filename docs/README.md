@@ -1,3 +1,7 @@
+---
+description: "How to use pondlet, which runs the coding-agent CLIs you already use (Claude Code, Codex, OpenCode and others) as a team described in a committed pondlet.toml."
+---
+
 # pondlet documentation
 
 pondlet runs a team of the coding-agent CLIs you already use - Claude Code, Codex, OpenCode and

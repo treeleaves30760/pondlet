@@ -1,3 +1,7 @@
+---
+title: "The page: pondlet in a browser tab"
+---
+
 # The page
 
 `pondlet page` shows the team in a browser tab on this machine: the TUI's twin, with the same

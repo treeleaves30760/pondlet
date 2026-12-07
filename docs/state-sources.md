@@ -1,3 +1,7 @@
+---
+description: "Who says a pondlet agent is blocked, working, done or idle: the agent CLI's hooks, its reports, OSC 7501 in its output, or the activity guess."
+---
+
 # Where an agent's state comes from
 
 pondlet shows each agent as `blocked`, `working`, `done`, `idle` or `unknown`
