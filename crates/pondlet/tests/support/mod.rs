@@ -21,6 +21,34 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+/// One line typed into a stub that reads its terminal in cooked mode, with
+/// a bracketed paste read on to its end. A paste's line breaks are the
+/// paste's, not Enters, but a Unix terminal's line discipline ends a read at
+/// each one: a stub that took each read for a line typed saw one multi-line
+/// message as several on Linux and macOS. Windows' console (ConPTY) ends no
+/// line on a pasted LF and drops it, so the line breaks inside a paste are
+/// dropped here too: the stubs read the same line on every platform. A real
+/// agent CLI reads raw and takes the paste whole. Returns the bytes read; 0
+/// at the end of input.
+pub fn read_typed_line(stdin: &std::io::Stdin, line: &mut String) -> std::io::Result<usize> {
+    use std::io::BufRead;
+    line.clear();
+    let mut total = 0;
+    loop {
+        let read = stdin.lock().read_line(line)?;
+        total += read;
+        let open_paste = line
+            .rfind("\x1b[200~")
+            .is_some_and(|start| !line[start..].contains("\x1b[201~"));
+        if read == 0 || !open_paste {
+            return Ok(total);
+        }
+        while line.ends_with(['\n', '\r']) {
+            line.pop();
+        }
+    }
+}
+
 /// How long anything involving a process start may take.
 pub const SLOW: Duration = Duration::from_secs(300);
 

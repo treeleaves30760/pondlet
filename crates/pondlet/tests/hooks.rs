@@ -89,7 +89,7 @@ fn main() {
 
 mod hookstub {
     use std::collections::BTreeMap;
-    use std::io::{BufRead, Write};
+    use std::io::Write;
     use std::path::Path;
     use std::process::{Command, Stdio};
     use std::sync::Arc;
@@ -462,8 +462,7 @@ mod hookstub {
         let stdin = std::io::stdin();
         let mut line = String::new();
         loop {
-            line.clear();
-            match stdin.lock().read_line(&mut line) {
+            match crate::support::read_typed_line(&stdin, &mut line) {
                 Ok(0) | Err(_) => std::process::exit(0),
                 Ok(_) => {}
             }
