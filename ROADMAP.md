@@ -237,8 +237,8 @@ in the changelog. What it left:
   held sockets and a client opening more as fast as it can) the browser's 12 rounds took
   2.2 s instead of 0.4 s; nothing is refused. If that wait shows up in real use, weigh a
   shorter grace.
-- **The board write's own time has a bound only in the tests** (p95 500 ms, against the worst
-  seen of 150 ms on GitHub's Linux runner): the daemon does not watch it in use.
+- **The board write's own time has a bound only in the tests** (p95 1500 ms, against the worst
+  seen of 358 ms on GitHub's Linux runner): the daemon does not watch it in use.
 
 ## Later, noted while building steps 13 to 15
 

@@ -453,7 +453,7 @@ fn section_7_budgets() {
         &mut rows,
         "  the board write itself, its sync to disk included (the reply's took_us)",
         format!("{write_ms:.2} ms median, {write_p95:.2} ms p95"),
-        "p95 ≤ 500 ms",
+        "p95 ≤ 1500 ms",
     );
     assert!(push_ms <= 50.0);
     assert!(
