@@ -259,13 +259,12 @@ mod sys {
                 ));
             }
             let _ = std::fs::remove_file(&endpoint.path);
-            // SAFETY: umask only changes this process's file creation mask;
-            // the socket is created owner-only, then the mask is restored.
-            let old = unsafe { libc::umask(0o177) };
-            let bound = UnixListener::bind(&endpoint.path);
-            // SAFETY: as above.
-            unsafe { libc::umask(old) };
-            let listener = bound?;
+            // No umask around the bind: the mask is the whole process's, and
+            // a directory another thread created meanwhile came out without
+            // its search bit (0700 & !0177 = 0600) and could not be entered.
+            // The directory is the user's alone (`private_dir`, 0700), so
+            // nobody else reaches the socket before it is made 0600 here.
+            let listener = UnixListener::bind(&endpoint.path)?;
             std::fs::set_permissions(&endpoint.path, std::fs::Permissions::from_mode(0o600))?;
             Ok(Self { listener })
         }
