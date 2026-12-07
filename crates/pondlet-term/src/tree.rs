@@ -191,6 +191,7 @@ pub fn child_pids(pid: u32) -> Option<Vec<u32>> {
 /// From `(pid, parent pid, creation time)` rows, the children of `parent`
 /// created no earlier than `parent_created` (a row whose time is unknown is
 /// not one; with the parent's own time unknown, none is).
+#[cfg(any(windows, target_os = "linux", test))]
 fn children_of(
     parent: u32,
     parent_created: Option<u64>,

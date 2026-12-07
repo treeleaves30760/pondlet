@@ -1245,7 +1245,7 @@ impl Daemon {
         if held_for_me && matches!(job.trigger, Trigger::Loop { .. }) {
             if sent > 0 {
                 runs::unhold(ws, &job.conductor, false);
-                for (name, _) in ws.agents.iter() {
+                for name in ws.agents.keys() {
                     kicks.push((job.workspace.clone(), name.clone()));
                 }
             } else {
