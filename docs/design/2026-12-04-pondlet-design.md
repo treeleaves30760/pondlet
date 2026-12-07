@@ -2014,7 +2014,7 @@ in the changelog).
 | `ls`, `report`, `send`, `run status`, `board show` against a warm daemon | ≤ 15 ms in-process (excluding the OS's own spawn of `pondlet`) |
 | The daemon never spawns a process per request, per poll or per keystroke | — |
 | No self re-exec, no self-update check on the command path | — |
-| The TUI and the page learn of every change by push | change → screen ≤ 50 ms |
+| The TUI and the page learn of every change by push | change → screen ≤ 50 ms. The rule times the push: from the request to the event, less the daemon's own time making the change; a write's sync to disk is reported beside it with a bound of its own (p95 ≤ 500 ms) |
 | *(polish)* An event is pushed only when something a subscriber can see changed | an idle TUI: no wake but its minute clock |
 | Daemon start, when a command needs one | ≤ 150 ms to ready, measured |
 | The TUI redraws only what changed | idle CPU ≈ 0 |

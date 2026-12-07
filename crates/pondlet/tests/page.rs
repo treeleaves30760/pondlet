@@ -103,6 +103,10 @@ fn main() {
             unproven_sockets_never_keep_a_signed_in_browser_out,
         ),
         (
+            "dribbling_sockets_never_keep_a_signed_in_browser_out",
+            dribbling_sockets_never_keep_a_signed_in_browser_out,
+        ),
+        (
             "a_flood_of_refusals_is_counted_not_logged",
             a_flood_of_refusals_is_counted_not_logged,
         ),
@@ -1220,6 +1224,11 @@ fn one_protocol_and_push_latency() {
         p95 <= 50.0,
         "push latency p95 {p95} ms over the 50 ms budget"
     );
+    assert!(
+        write_p95 <= support::WRITE_P95_MS,
+        "the board write's p95 {write_p95:.1} ms is over {} ms",
+        support::WRITE_P95_MS
+    );
 
     // A cancelled stream sends nothing more.
     ws.send_text(&json!({ "t": "cancel", "s": sub }).to_string());
@@ -1420,30 +1429,49 @@ fn terminal_rows_typing_and_fit() {
         "{after}"
     );
 
-    // "fit": resize, then a new screen stream at the new size.
+    // "fit": resize, then a new screen stream at the new size. The frame
+    // comes from the resize itself, whether or not the program redraws (this
+    // stub does not; ConPTY does on Windows), and keeps what was on the screen.
     assert_ne!(cols, 100);
     ws.ok(
         "resize",
         Some(json!({ "dir": dir, "agent": "lead", "cols": 100, "rows": 30 })),
     );
-    // Not off Windows yet (ROADMAP, "The page's terminal after a resize on
-    // Linux and macOS"): the screen stream takes a new size only with the
-    // output that follows it. ConPTY redraws on a resize; on Unix a program
-    // that does not redraw on SIGWINCH (this stub) prints nothing, and no
-    // frame at the new size ever comes.
-    if cfg!(windows) {
-        let resized = loop {
-            let frame = ws.next_json(SLOW).expect("a frame after resize");
-            if frame["t"] == "screen" && frame["s"] == id && frame["cols"] == 100 {
-                break frame;
-            }
-        };
-        assert_eq!(resized["rows"], 30);
-        assert_eq!(resized["full"], true);
-    } else {
-        println!(
-            "  fit: IGNORED off Windows - a resize reaches the page only with the program's next \
-             output (ROADMAP: the page's terminal after a resize on Linux and macOS)"
+    let resized = loop {
+        let frame = ws.next_json(SLOW).expect("a frame after resize");
+        if frame["t"] == "screen" && frame["s"] == id && frame["cols"] == 100 {
+            break frame;
+        }
+    };
+    assert_eq!(resized["rows"], 30);
+    assert_eq!(resized["full"], true);
+    rows = vec![String::new(); 30];
+    for line in resized["lines"].as_array().unwrap() {
+        rows[line[0].as_u64().unwrap() as usize] = row_text(&line[1]);
+    }
+    assert!(
+        rows.iter().any(|row| row.contains("GOT:hello page")),
+        "the resized screen kept its text: {rows:#?}"
+    );
+    // Whatever follows for a second (ConPTY's own redraw on Windows) never
+    // shows the screen without its text.
+    let watch_until = Instant::now() + Duration::from_secs(1);
+    let mut after_resize = 0;
+    while let Some(frame) = ws.next_json(watch_until.saturating_duration_since(Instant::now())) {
+        if frame["t"] != "screen" || frame["s"] != id {
+            continue;
+        }
+        after_resize += 1;
+        let height = frame["rows"].as_u64().unwrap() as usize;
+        if frame["full"] == true || rows.len() != height {
+            rows = vec![String::new(); height];
+        }
+        for line in frame["lines"].as_array().unwrap() {
+            rows[line[0].as_u64().unwrap() as usize] = row_text(&line[1]);
+        }
+        assert!(
+            rows.iter().any(|row| row.contains("GOT:hello page")),
+            "a frame after the resize lost the text: {frame}"
         );
     }
     let bad = ws.call(
@@ -1451,11 +1479,10 @@ fn terminal_rows_typing_and_fit() {
         Some(json!({ "dir": dir, "agent": "lead", "cols": 5000, "rows": 30 })),
     );
     assert_eq!(bad["ok"], false);
-    if cfg!(windows) {
-        println!("  screen: full first, then changed rows; resize 100×30 arrives as a full frame");
-    } else {
-        println!("  screen: full first, then changed rows");
-    }
+    println!(
+        "  screen: full first, then changed rows; resize 100×30 arrives as a full frame with \
+         its text, then {after_resize} frame(s) in a second, none without it"
+    );
 
     // Its end: the agent stops, the stream says so.
     ws.ok("agent-stop", Some(json!({ "dir": dir, "name": "lead" })));
@@ -1770,6 +1797,68 @@ fn the_cookie_alone_is_not_enough() {
 /// *(review)* However many sockets a client without a session holds,
 /// half-writes or keeps reopening, a signed-in browser loads the page,
 /// probes `/session` and opens its WebSocket.
+/// The page's budget for connections without a session, held by clients
+/// that each dribble a request a byte at a time and never finish it: past
+/// their grace they are let go oldest first, however much they sent, and a
+/// signed-in browser is answered.
+fn dribbling_sockets_never_keep_a_signed_in_browser_out() {
+    let env = Env::new();
+    let page = start_page(&env);
+    let port = page.port;
+    let (cookie, _secret) = signed_in(&env, port);
+    let header = format!("pondlet_session={cookie}");
+    let count = pondlet::page::MAX_UNPROVEN + 4;
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let dribblers: Vec<_> = (0..count)
+        .map(|_| {
+            let stop = std::sync::Arc::clone(&stop);
+            std::thread::spawn(move || {
+                let mut socket = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+                let request = b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Slow: ";
+                let mut sent = 0;
+                // A byte every 20 ms, never the end of the head: the bytes
+                // after the request line go on for ever.
+                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    let byte = request.get(sent).copied().unwrap_or(b'a');
+                    if socket.write_all(&[byte]).is_err() {
+                        return (sent, true);
+                    }
+                    sent += 1;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                (sent, false)
+            })
+        })
+        .collect();
+    // Past the grace, every place is held by a dribbler.
+    std::thread::sleep(pondlet::page::UNPROVEN_GRACE * 2);
+    let started = Instant::now();
+    let mut browser = Http::connect(port);
+    let index = browser.request("GET", "/", &[("Cookie", &header)], b"");
+    let took = started.elapsed();
+    assert_eq!(index.status, 200, "{index:?}");
+    let _ = browser.stream.shutdown(std::net::Shutdown::Both);
+    // Let the dribblers find out, then stop the rest.
+    std::thread::sleep(Duration::from_millis(500));
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let ended: Vec<(usize, bool)> = dribblers
+        .into_iter()
+        .map(|dribbler| dribbler.join().unwrap())
+        .collect();
+    let closed = ended.iter().filter(|(_, closed)| *closed).count();
+    let most = ended.iter().map(|(sent, _)| *sent).max().unwrap_or(0);
+    println!(
+        "  {count} sockets dribbling a request (up to {most} bytes each): {closed} let go, a \
+         signed-in browser answered in {:.0} ms",
+        took.as_secs_f64() * 1000.0
+    );
+    assert!(
+        closed >= count - pondlet::page::MAX_UNPROVEN,
+        "only {closed} of {count} dribblers let go"
+    );
+    finish(&env, page.daemon);
+}
+
 fn unproven_sockets_never_keep_a_signed_in_browser_out() {
     let env = Env::new();
     let page = start_page(&env);

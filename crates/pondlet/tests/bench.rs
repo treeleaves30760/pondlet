@@ -442,16 +442,25 @@ fn section_7_budgets() {
     let push_p95 = percentile_ms(&mut latencies, 95);
     let whole_ms = median_ms(&mut whole);
     let write_ms = median_ms(&mut writes);
+    let write_p95 = percentile_ms(&mut writes, 95);
     row(
         &mut rows,
         "change → subscriber (board write → event, less the write itself)",
-        format!(
-            "{push_ms:.2} ms median, {push_p95:.2} ms p95 (the whole path {whole_ms:.2} ms, \
-             of which the write and its sync {write_ms:.2} ms)"
-        ),
+        format!("{push_ms:.2} ms median, {push_p95:.2} ms p95 (the whole path {whole_ms:.2} ms)"),
         "≤ 50 ms",
     );
+    row(
+        &mut rows,
+        "  the board write itself, its sync to disk included (the reply's took_us)",
+        format!("{write_ms:.2} ms median, {write_p95:.2} ms p95"),
+        "p95 ≤ 500 ms",
+    );
     assert!(push_ms <= 50.0);
+    assert!(
+        write_p95 <= support::WRITE_P95_MS,
+        "the board write's p95 {write_p95:.1} ms is over {} ms",
+        support::WRITE_P95_MS
+    );
 
     // The same through a terminal: send → the stub prints OSC → event.
     let agents = Frames::new(

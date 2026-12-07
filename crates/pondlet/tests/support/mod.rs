@@ -296,6 +296,15 @@ pub fn wait_until(
 /// a failure: a pushed event, a stub's answer to bytes already typed.
 pub const QUICK: Duration = Duration::from_secs(30);
 
+/// The bound on a board write's own time, its sync to disk included (the
+/// reply's `took_us`), at the 95th percentile. The push is timed without it
+/// (design 7); this catches the daemon's own work on a write growing. On
+/// GitHub's runners the write's p95 was at most 150 ms (Linux, with a 70 ms
+/// median; another run 0.6 ms), 65 ms on Windows and 2 ms on macOS: the
+/// bound is over three times the worst seen, so a runner's slow disk alone
+/// does not trip it.
+pub const WRITE_P95_MS: f64 = 500.0;
+
 /// A pushed stream (`subscribe`, `attach`) read on a thread of its own, so
 /// that a test waits for its next frame with a deadline: a hang becomes a
 /// failure that says what it waited for and what it last saw. Dropping it
