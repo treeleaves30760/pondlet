@@ -159,6 +159,11 @@ export default defineConfig({
 
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${BASE}favicon.svg` }],
+    // The text face is fetched with the page, not after the first layout: no shift when it lands.
+    [
+      'link',
+      { rel: 'preload', href: `${BASE}fonts/recursive.woff2`, as: 'font', type: 'font/woff2', crossorigin: '' },
+    ],
     ['meta', { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#f1f3ee' }],
     ['meta', { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#0a1918' }],
   ],
@@ -295,14 +300,19 @@ export default defineConfig({
     siteTitle: 'pondlet',
     logo: { src: '/favicon.svg', alt: '' },
     nav: [
-      { text: 'Documentation', link: '/getting-started', activeMatch: '^/(?!$)' },
+      // Lit on every page of the documentation, and not on the 404 page.
+      {
+        text: 'Documentation',
+        link: '/',
+        activeMatch: `^/(${[...sidebarName.keys()].map((link) => link.slice(1)).join('|')})$`,
+      },
       { text: 'Website', link: WEBSITE },
     ],
     socialLinks: [{ icon: 'github', link: REPO, ariaLabel: 'pondlet on GitHub' }],
     sidebar,
     outline: { level: [2, 3], label: 'On this page' },
     editLink: { pattern: `${REPO}/edit/main/docs/:path`, text: 'Edit this page on GitHub' },
-    lastUpdated: { text: 'Last changed', formatOptions: { dateStyle: 'medium' } },
+    lastUpdated: { text: 'Last changed', formatOptions: { dateStyle: 'medium', forceLocale: true } },
     search: { provider: 'local' },
     externalLinkIcon: true,
     footer: {
