@@ -242,6 +242,17 @@ What it found there and fixed is in the changelog. What it left:
   and `tests/page.rs` `one_protocol_and_push_latency` now assert the push less the write's own
   time (the reply's `took_us`) and print both; the write itself has no budget. Decide whether
   the board (and mail) need the sync, or give the write a budget of its own.
+- **A signed-in browser can still lose its connection to a flood of new sockets** (older than
+  this work; seen as a flaky `tests/page.rs` `unproven_sockets_never_keep_a_signed_in_browser_out`:
+  "no response to GET /", in 3 of 23 runs of the page tests: 1 of 12 in CI, on the Linux
+  runner; 2 of 11 here on Windows. 0 of 6 runs here of the tree before this work, too few to
+  tell the two apart).
+  The accept loop makes room by closing the oldest unproven connection that has not yet sent a
+  whole request, but "sent" means "read by its own thread": a browser's request that is already
+  in the socket, not yet read, counts as not sent, and 15 new sockets accepted in that moment
+  make it the oldest. Needs a decision on what counts as sent (a non-blocking peek for a whole
+  head, per platform) or another rule. The test is left as it is: it is the only check of that
+  promise, and it fails on Windows too.
 - **"Nothing that is Unix-only has run" (below) is partly superseded:** the whole test suite
   now runs on Linux and macOS in CI. Still not seen: anyone operating pondlet by hand on either.
 
