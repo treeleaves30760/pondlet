@@ -403,6 +403,9 @@ fn section_7_budgets() {
             .unwrap(),
     );
     let mut latencies = Vec::new();
+    // The write's own reply, for the record: the event cannot come before
+    // the board is on disk, so a slow disk shows here first.
+    let mut writes = Vec::new();
     for round in 0..30 {
         let started = Instant::now();
         user.request(&Request::BoardWrite {
@@ -411,6 +414,7 @@ fn section_7_budgets() {
             markdown: format!("round {round}"),
         })
         .unwrap();
+        writes.push(started.elapsed());
         let deadline = Instant::now() + QUICK;
         let mut last = String::from("nothing");
         loop {
@@ -427,6 +431,14 @@ fn section_7_budgets() {
     }
     let push_ms = median_ms(&mut latencies);
     let push_p95 = percentile_ms(&mut latencies, 95);
+    let write_ms = median_ms(&mut writes);
+    let write_p95 = percentile_ms(&mut writes, 95);
+    row(
+        &mut rows,
+        "board write reply (the change itself, on disk)",
+        format!("{write_ms:.2} ms median, {write_p95:.2} ms p95"),
+        "-",
+    );
     row(
         &mut rows,
         "change → subscriber (board write → event)",

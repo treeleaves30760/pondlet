@@ -1974,14 +1974,19 @@ impl Daemon {
         let _ = error_reader.recv_timeout(Duration::from_secs(5));
         let (bytes, truncated) = std::mem::take(&mut *lock(&output));
         // UTF-8 if it is, else the system's code page (a `cmd` script's).
-        let mut text = crate::mods::text::decode(&bytes);
+        // Cut at the end by the size limit, or by a kill (timeout or cancel).
+        let mut text = crate::mods::text::decode(
+            &bytes,
+            truncated || timed_out || live.cancelled.load(Ordering::SeqCst),
+        );
         if truncated {
             if !text.ends_with('\n') {
                 text.push('\n');
             }
             text.push_str(&format!("[output cut at {} MiB]", MAX_OUTPUT / 1024 / 1024));
         }
-        let stderr = crate::mods::text::decode(&lock(&errors));
+        // The tail is cut at its start, never at its end.
+        let stderr = crate::mods::text::decode(&lock(&errors), false);
         let last_line = stderr
             .lines()
             .rev()

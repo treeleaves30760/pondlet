@@ -1,16 +1,24 @@
 //! *(step 6, mods)* A mod's output as text. Mods are often `cmd` scripts and
 //! Windows tools, which write the system's ANSI code page when their output
 //! is a pipe, not UTF-8. Output that is valid UTF-8 is taken as it is (a
-//! sequence cut short at the very end, as the 1 MiB cut may leave, still
-//! counts); anything else is decoded from the ANSI code page on Windows
-//! (`GetACP`, `MultiByteToWideChar`), and lossily as UTF-8 elsewhere.
+//! sequence cut short at the very end still counts when the output was cut,
+//! as the 1 MiB cut or a killed program may leave); anything else is decoded
+//! from the ANSI code page on Windows (`GetACP`, `MultiByteToWideChar`), and
+//! lossily as UTF-8 elsewhere.
+//!
+//! The short-tail rule needs to know about the cut: an output that ends in a
+//! code-page letter such as `café` (`café` in Windows-1252) is also UTF-8
+//! cut short, and when nothing was cut the code page is the right reading.
 
-/// `bytes` as text: UTF-8 if it is, else the system's code page.
-pub fn decode(bytes: &[u8]) -> String {
+/// `bytes` as text: UTF-8 if it is, else the system's code page. `cut` says
+/// the output was cut off at its end (so a last character left incomplete is
+/// UTF-8 cut short, not a code-page character).
+pub fn decode(bytes: &[u8], cut: bool) -> String {
     match std::str::from_utf8(bytes) {
         Ok(text) => text.to_owned(),
-        // Only the last character is incomplete: UTF-8, cut short.
-        Err(error) if error.error_len().is_none() => {
+        // Only the last character is incomplete, and the output was cut
+        // there: UTF-8, cut short.
+        Err(error) if cut && error.error_len().is_none() => {
             String::from_utf8_lossy(&bytes[..error.valid_up_to()]).into_owned()
         }
         Err(_) => from_code_page(bytes),
@@ -62,11 +70,22 @@ mod tests {
     #[test]
     fn utf8_is_taken_as_it_is() {
         let text = "café … 你好 ✓\n\x1b[31mred\x1b[0m";
-        assert_eq!(decode(text.as_bytes()), text);
+        assert_eq!(decode(text.as_bytes(), false), text);
+        assert_eq!(decode(text.as_bytes(), true), text);
         // Cut inside the last character (the 1 MiB cut): still UTF-8.
         let bytes = "ok 你".as_bytes();
-        assert_eq!(decode(&bytes[..bytes.len() - 1]), "ok ");
-        assert_eq!(decode(b""), "");
+        assert_eq!(decode(&bytes[..bytes.len() - 1], true), "ok ");
+        assert_eq!(decode(b"", false), "");
+    }
+
+    #[test]
+    fn an_incomplete_last_character_is_not_utf8_when_nothing_was_cut() {
+        // `café` is `café` in Windows-1252 and also `caf` plus the first
+        // byte of a three-byte UTF-8 sequence. Not cut: it is not UTF-8, so
+        // the last byte is read (by the code page on Windows) and not dropped.
+        let decoded = decode(&[0x63, 0x61, 0x66, 0xE9], false);
+        assert!(decoded.starts_with("caf"), "{decoded:?}");
+        assert_eq!(decoded.chars().count(), 4, "{decoded:?}");
     }
 
     #[cfg(windows)]
@@ -76,15 +95,15 @@ mod tests {
             // Big5 (zh-TW): what `…` and `你好` are when a tool writes the
             // code page into a pipe; neither is valid UTF-8.
             950 => {
-                assert_eq!(decode(&[0xA1, 0x4B]), "…");
-                assert_eq!(decode(&[0xA7, 0x41, 0xA6, 0x6E]), "你好");
+                assert_eq!(decode(&[0xA1, 0x4B], false), "…");
+                assert_eq!(decode(&[0xA7, 0x41, 0xA6, 0x6E], false), "你好");
             }
             // Western European.
-            1252 => assert_eq!(decode(&[0x63, 0x61, 0x66, 0xE9]), "café"),
+            1252 => assert_eq!(decode(&[0x63, 0x61, 0x66, 0xE9], false), "café"),
             other => {
                 // Whatever the code page, bytes >= 0x80 that are not UTF-8
                 // are decoded by it, not replaced.
-                let decoded = decode(&[0x41, 0xC0, 0x41]);
+                let decoded = decode(&[0x41, 0xC0, 0x41], false);
                 assert!(
                     !decoded.contains('\u{FFFD}'),
                     "code page {other}: {decoded:?}"

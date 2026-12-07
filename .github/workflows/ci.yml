@@ -26,8 +26,8 @@ jobs:
         run: cargo fmt --all -- --check
       - name: cargo clippy --all-targets --all-features -- -D warnings
         run: cargo clippy --all-targets --all-features -- -D warnings
-      - name: cargo test --all-targets --all-features
-        run: cargo test --all-targets --all-features
+      - name: cargo test --all-targets --all-features --no-fail-fast
+        run: cargo test --all-targets --all-features --no-fail-fast
 
   msrv:
     name: msrv 1.88 (ubuntu-latest)
