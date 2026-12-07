@@ -221,6 +221,30 @@ Step 4 left these in place for them:
 - **The Codex CLI minimum (0.171.0) is written in two places**, `getting-started.md` and
   `troubleshooting.md`. Raise it in both when pondlet stops working with an older Codex.
 
+## Left by making CI pass on Linux and macOS (branch `wp/ci-green`)
+
+CI had failed on every push; the test suite had never run on Linux or macOS before this.
+What it found there and fixed is in the changelog. What it left:
+
+- **The page's terminal after a resize on Linux and macOS.** The page's screen stream takes a
+  new size only together with the output that follows it (`page/screen.rs` `follow`: the
+  `Resized` event is read when output arrives, and the model is reset to blank). ConPTY redraws
+  on a resize, so on Windows a frame at the new size always comes. On Unix a program that does
+  not redraw on `SIGWINCH` prints nothing: the page never gets a frame at the new size, and
+  when output does come the screen restarts blank. Agent CLIs redraw, so they are not hit; a
+  shell or a plain program is. Needs a decision: wake the stream on the resize itself (without
+  polling), and keep the screen's content across it rather than resetting. The check in
+  `tests/page.rs` `terminal_rows_typing_and_fit` is skipped off Windows until then, and says
+  so when it runs.
+- **A board write costs a sync to disk.** `atomic_write` syncs the file before its rename: 70 ms
+  median on GitHub's Linux runner, 17 ms on its Windows runner, 1.5 ms on macOS (where a sync
+  does not reach the platter), with single writes past 60 ms on the Windows runner. The bench
+  and `tests/page.rs` `one_protocol_and_push_latency` now assert the push less the write's own
+  time (the reply's `took_us`) and print both; the write itself has no budget. Decide whether
+  the board (and mail) need the sync, or give the write a budget of its own.
+- **"Nothing that is Unix-only has run" (below) is partly superseded:** the whole test suite
+  now runs on Linux and macOS in CI. Still not seen: anyone operating pondlet by hand on either.
+
 ## Later, noted while building steps 13 to 15
 
 - **The page's first load has almost no room left in its budget.** 203,625 bytes after step 13
