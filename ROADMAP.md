@@ -31,7 +31,8 @@ Steps 5, 6 (TUI and layouts) and 8 were built side by side from `step4-accepted`
 three-way into this tree; so were the polish package (both halves) and step 9a (built from
 `step5-accepted`, merged onto `polished-568`).
 
-**Now:** nothing is being built in this tree; the website (`../pondlet-website`) is. The owner
+**Now:** nothing is being built in this tree; the website (`../pondlet-website`) is, and the
+documentation site waits for review on `wp/docs-site` (Next, 6). The owner
 answered the open questions on 2026-12-05: the decisions made while he was away stand, the
 source is public (no release), Codex may be started for simple tests inside the workspace
 folder, and the website has started.
@@ -111,7 +112,17 @@ why an agent has no hooks; `m` on the conductor writes to its brain during a run
    2026-12-05). It must show the real product; its captures still come from stand-in programs,
    so a capture of a team of real agent CLIs is owed to it now that Codex runs. The
    documentation is English only; the site carries the Traditional Chinese.
-6. **Left open by step 17:** a program that never turns bracketed paste on gets nothing typed
+6. **The documentation site is built and waits for review** (branch `wp/docs-site`, not
+   merged, not deployed): VitePress over `docs/` as it is (tooling in `docs/package.json`,
+   `docs/.vitepress/`), to be served by GitHub Pages at
+   <https://treeleaves30760.github.io/pondlet/>; `.github/workflows/docs.yml` checks pull
+   requests and deploys `main`. To go live, in this order: merge; Settings > Pages > Source
+   "GitHub Actions"; run the `docs` workflow on `main` (it has never run); then add the site to
+   Google Search Console and Bing Webmaster Tools as a URL-prefix property and submit
+   `sitemap.xml` (see "Later, noted while building the documentation site"). The front matter
+   it added to nine pages was reasoned against `tests/docs.rs`, not run: `cargo` was not run in
+   that package, so CI's `cargo test` on the branch is the first proof.
+7. **Left open by step 17:** a program that never turns bracketed paste on gets nothing typed
    (every agent CLI pondlet has hooks for turns it on; a plain shell as a team member does
    not): decide whether such a program may opt in by name in its team file. An agent with
    `deliver = "unconfirmed"` that sits on a question with a text field would show the typed
@@ -120,11 +131,11 @@ why an agent has no hooks; `m` on the conductor writes to its brain during a run
    was found for Claude Code, Qwen Code or Droid. The page's inbox draws a line break inside a
    message as a return glyph with no space around it ("the⏎tests"). The TUI's dim greys are
    under 4.5:1 against its background.
-6. **The wide-screen pass on the page is built (step 13) and waits for the owner's eye.** It was
+8. **The wide-screen pass on the page is built (step 13) and waits for the owner's eye.** It was
    his to decide and was built while he was away: one root size that grows with the window
    (13.5 to 17 px), lengths in `rem`, terminals scaled up to 1.5x, a readable measure for
    prose. Before and after screenshots are kept; say so if it should be undone or tuned.
-7. **The pairmux backend** (the rest of step 9) - **deferred.** Nothing built needs it: the
+9. **The pairmux backend** (the rest of step 9) - **deferred.** Nothing built needs it: the
    built-in PTY backend serves every step so far, the TUI and the page included. pairmux would
    add a separately installed tool and its own server to a team's run, and what it brings
    (pairmux's own terminal sessions and hand-over to a person) is worth judging once the page
@@ -177,6 +188,38 @@ Step 4 left these in place for them:
 - **Graduation (step 8):** a conductor's `brain` and `timeout` have no KohakuTerrarium
   counterpart; its `role`/`role_text` is what becomes the root's system prompt. (Merged:
   `GRADUATION.md` reports both as lost.)
+
+## Later, noted while building the documentation site
+
+- **The documentation is English only.** A Traditional Chinese edition would be a second set of
+  pages (VitePress `locales`, served under `/pondlet/zh-TW/`) kept in step with the English by
+  hand; `tests/docs.rs` holds only the English to the code. The marketing site carries the
+  Traditional Chinese for now. Decide whether the documentation should, and who keeps it current.
+- **`robots.txt` at `/pondlet/robots.txt` is not read by crawlers**: they read it only at a
+  host's root, and `treeleaves30760.github.io` has no site of its own (its root answers 404,
+  which crawlers take as "everything allowed"). The sitemap must be submitted by hand (Search
+  Console, Bing Webmaster Tools). If a user site `treeleaves30760.github.io` with a custom domain
+  is ever made, GitHub redirects every project site to that domain, and the documentation's
+  canonical URLs and sitemap would then name the wrong host: change `SITE` in
+  `docs/.vitepress/config.mts` in the same pass.
+- **The marketing site is linked before it is live.** The documentation's header, footer and
+  JSON-LD, and `README.md`, name <https://pondlet.treeleaves30760.com>, which did not answer on
+  2026-12-07.
+- **`npm audit` reports esbuild 0.24.2 or older** (GHSA-67mh-4wv8-2f99, moderate), through the
+  Vite 5 that VitePress 1.6.4 uses: it concerns `vitepress dev`'s development server, not the
+  built site, which is static files. VitePress 2 is still alpha; move to it once it is stable.
+- **Text that GitHub hid, found by the site's build:** `"<top agent>"` in `tui.md` and
+  `troubleshooting.md`, and two notices in `troubleshooting.md` whose inner code span closed on
+  the wrong run of backticks, were read as HTML tags (GitHub drops them; VitePress fails). Fixed
+  in markup only. A `tests/docs.rs` check that no `<word>` stands in prose outside code would
+  keep it so; not added (no Rust in that package).
+- **The site's 404 page is drawn by script** (VitePress renders it in the browser), so without
+  script it is blank. It is `noindex` either way.
+- **A page without front matter takes its description from its first paragraph** (cut at a
+  sentence, 160 characters at most). Rewriting a first paragraph changes the page's search
+  snippet; `npm run check` fails a description that is missing, short, too long or repeated.
+- **The Codex CLI minimum (0.171.0) is written in two places**, `getting-started.md` and
+  `troubleshooting.md`. Raise it in both when pondlet stops working with an older Codex.
 
 ## Later, noted while building steps 13 to 15
 

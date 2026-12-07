@@ -5,6 +5,9 @@ The small terrarium for the coding agents you already have: a committed team fil
 agent, a hierarchy, channels, wires and workflows, plus a board that shows who needs you.
 A team written for pondlet is meant to graduate to KohakuTerrarium later.
 
+- **Website:** <https://pondlet.treeleaves30760.com>
+- **Documentation:** <https://treeleaves30760.github.io/pondlet/> (the pages in [`docs/`](docs/README.md))
+
 The design is in [`docs/design/2026-12-04-pondlet-design.md`](docs/design/2026-12-04-pondlet-design.md);
 what comes next is in [`ROADMAP.md`](ROADMAP.md).
 
