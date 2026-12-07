@@ -1,0 +1,85 @@
+# Runs one test many times on one runner, to catch a failure that comes once in many runs
+# (Actions > repeat > Run workflow). It builds once, runs the test `count` times without
+# stopping at a failure, keeps each failing run's whole output as an artifact, and ends with a
+# summary. The job fails when any run failed.
+#
+# `test` is what follows `cargo test --all-features`, e.g.
+#   --test topology unconfirmed_delivery_into_a_program_that_echoes
+# Runner minutes cost (macOS most): start with the default 30.
+name: repeat
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: "Runner"
+        type: choice
+        options: [macos-latest, ubuntu-latest, windows-latest]
+        default: macos-latest
+      test:
+        description: "Arguments after `cargo test --all-features` (the --test binary and a filter)"
+        type: string
+        required: true
+      count:
+        description: "How many runs"
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+
+jobs:
+  repeat:
+    name: repeat (${{ inputs.os }})
+    runs-on: ${{ inputs.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build once
+        shell: bash
+        env:
+          TEST: ${{ inputs.test }}
+        run: cargo test --all-features $TEST --no-run
+      - name: run it again and again
+        shell: bash
+        env:
+          TEST: ${{ inputs.test }}
+          COUNT: ${{ inputs.count }}
+        run: |
+          mkdir -p failed
+          passed=0
+          failed=0
+          for run in $(seq 1 "$COUNT"); do
+            started=$(date +%s)
+            if cargo test --all-features $TEST > "run-$run.log" 2>&1; then
+              passed=$((passed + 1))
+              echo "run $run: ok ($(( $(date +%s) - started )) s)"
+            else
+              failed=$((failed + 1))
+              mv "run-$run.log" failed/
+              echo "run $run: FAILED ($(( $(date +%s) - started )) s)"
+            fi
+            rm -f "run-$run.log"
+          done
+          echo "passed $passed, failed $failed, of $COUNT"
+          {
+            echo "### $TEST on ${{ runner.os }}"
+            echo
+            echo "passed $passed, failed $failed, of $COUNT"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "FAILED=$failed" >> "$GITHUB_ENV"
+      - name: keep the failing runs' output
+        if: env.FAILED != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-runs
+          path: failed/
+      - name: any failure fails the job
+        if: env.FAILED != '0'
+        shell: bash
+        run: exit 1
