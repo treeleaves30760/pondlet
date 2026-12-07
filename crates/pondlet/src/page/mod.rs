@@ -52,7 +52,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -131,8 +131,12 @@ const MAX_SESSIONS: usize = 32;
 pub const MAX_CONNECTIONS: usize = 64;
 /// *(review)* Open connections that have not (yet) shown a live session: a
 /// budget apart, so they never take a signed-in browser's place. A new one
-/// past it closes the oldest of them that has not sent a whole request.
+/// past it closes the oldest of them that may be closed ([`accept_loop`]),
+/// or waits its turn.
 pub const MAX_UNPROVEN: usize = 16;
+/// How long a new connection is never closed to make room: a local
+/// browser's request arrives well within it, and its own thread reads it.
+pub const UNPROVEN_GRACE: Duration = Duration::from_millis(300);
 /// Open WebSockets (pages) that said a good hello.
 pub const MAX_CLIENTS: usize = 16;
 /// *(review)* Refusal lines logged per [`REFUSAL_WINDOW`]; past it they are
@@ -171,6 +175,8 @@ struct Conn {
     proven: bool,
     /// A whole request has been read from it (not let go to make room).
     headed: bool,
+    /// When it was accepted: within [`UNPROVEN_GRACE`] it is not let go.
+    opened: Instant,
 }
 
 /// One open page (WebSocket).
@@ -209,6 +215,9 @@ pub(crate) struct Shared {
     sessions: Mutex<Vec<Session>>,
     /// Every open connection, to close them on stop.
     conns: Mutex<HashMap<u64, Conn>>,
+    /// Woken when the unproven connections may make room: one ended, was
+    /// answered or proven, or the page is stopping ([`accept_loop`]).
+    room: Condvar,
     /// Every open page (WebSocket), to tell them on stop.
     clients: Mutex<HashMap<u64, PageConn>>,
     refusals: Mutex<Refusals>,
@@ -226,6 +235,7 @@ impl Shared {
             keys: Mutex::new(Vec::new()),
             sessions: Mutex::new(Vec::new()),
             conns: Mutex::new(HashMap::new()),
+            room: Condvar::new(),
             clients: Mutex::new(HashMap::new()),
             refusals: Mutex::new(Refusals {
                 since: Instant::now(),
@@ -431,6 +441,13 @@ impl Shared {
         if let Some(conn) = lock(&self.conns).get_mut(&id) {
             conn.headed = true;
         }
+        self.room.notify_all();
+    }
+
+    /// Connection `id` has ended.
+    fn ended(&self, id: u64) {
+        lock(&self.conns).remove(&id);
+        self.room.notify_all();
     }
 
     /// Connection `id` showed a live session: it moves to the signed-in
@@ -442,6 +459,7 @@ impl Shared {
             Some(conn) if conn.proven => true,
             Some(conn) if proven < MAX_CONNECTIONS => {
                 conn.proven = true;
+                self.room.notify_all();
                 true
             }
             _ => false,
@@ -686,6 +704,11 @@ impl Server {
         let shared = &current.shared;
         let mut info = shared.info();
         shared.stopping.store(true, Ordering::SeqCst);
+        // An accept waiting for room sees `stopping` at once.
+        {
+            let _conns = lock(&shared.conns);
+            shared.room.notify_all();
+        }
         // Wake each accept with a connection of our own; it sees `stopping`
         // and returns, dropping its listener.
         for address in &shared.addresses {
@@ -754,38 +777,9 @@ fn accept_loop(shared: &Arc<Shared>, listener: &TcpListener) {
         };
         let id = shared.next();
         {
-            let mut conns = lock(&shared.conns);
-            // *(review)* A connection is unproven until it shows a live
-            // session; those have a budget apart. Past it, the oldest of
-            // them that has not sent a whole request is let go: a client
-            // holding or reopening sockets never keeps a signed-in browser
-            // out (whose request arrives whole with its connection).
-            let unproven = conns.values().filter(|conn| !conn.proven).count();
-            if unproven >= MAX_UNPROVEN {
-                let oldest = conns
-                    .iter()
-                    .filter(|(_, conn)| !conn.proven && !conn.headed)
-                    .map(|(id, _)| *id)
-                    .min();
-                match oldest.and_then(|oldest| conns.remove(&oldest)) {
-                    Some(gone) => {
-                        let _ = gone.stream.shutdown(Shutdown::Both);
-                    }
-                    None => {
-                        // Every one of them is being answered: this one
-                        // waits for none of them.
-                        drop(conns);
-                        let mut stream = stream;
-                        let _ = http::write_response(
-                            &mut stream,
-                            &auth::secure(http::Response::new(503), None),
-                            false,
-                            false,
-                        );
-                        continue;
-                    }
-                }
-            }
+            let Some(mut conns) = make_room(shared) else {
+                return;
+            };
             match stream.try_clone() {
                 Ok(clone) => {
                     conns.insert(
@@ -794,6 +788,7 @@ fn accept_loop(shared: &Arc<Shared>, listener: &TcpListener) {
                             stream: clone,
                             proven: false,
                             headed: false,
+                            opened: Instant::now(),
                         },
                     );
                 }
@@ -806,12 +801,106 @@ fn accept_loop(shared: &Arc<Shared>, listener: &TcpListener) {
             .name("page-conn".to_owned())
             .spawn(move || {
                 auth::serve_conn(&shared, stream, id);
-                lock(&shared.conns).remove(&id);
+                shared.ended(id);
             });
         if spawned.is_err() {
             // No thread: the connection is dropped (closed).
             continue;
         }
+    }
+}
+
+/// *(review)* Room for one more unproven connection, the connections
+/// locked; `None` once the page is stopping. A connection is unproven until
+/// it shows a live session; those have a budget apart ([`MAX_UNPROVEN`]).
+/// Past it, the oldest unproven connection that may be closed is let go, so
+/// a client holding or reopening sockets never keeps a signed-in browser
+/// out. One may be closed when it
+///
+/// - has not had a whole request read from it (one that has is being
+///   answered),
+/// - is older than [`UNPROVEN_GRACE`] (a browser's request arrives within
+///   it), and
+/// - has nothing waiting unread in its socket. Each connection's own thread
+///   reads as bytes arrive, so bytes wait unread only until that thread
+///   runs: a browser's whole request that arrived is never closed unread,
+///   while a client dribbling a request a byte at a time has nothing
+///   waiting, however much it has sent.
+///
+/// When none may be closed, the new connection waits its turn (it is not
+/// read meanwhile) until one ends, is answered or proven - each wakes this
+/// wait - or the youngest's grace ends.
+fn make_room(shared: &Shared) -> Option<MutexGuard<'_, HashMap<u64, Conn>>> {
+    let mut conns = lock(&shared.conns);
+    loop {
+        if shared.stopping.load(Ordering::SeqCst) {
+            return None;
+        }
+        let unproven = conns.values().filter(|conn| !conn.proven).count();
+        if unproven < MAX_UNPROVEN {
+            return Some(conns);
+        }
+        let now = Instant::now();
+        let mut closable: Option<u64> = None;
+        let mut graced_until: Option<Instant> = None;
+        for (id, conn) in conns.iter() {
+            if conn.proven || conn.headed {
+                continue;
+            }
+            let grace_ends = conn.opened + UNPROVEN_GRACE;
+            if grace_ends > now {
+                graced_until = Some(graced_until.map_or(grace_ends, |at| at.min(grace_ends)));
+                continue;
+            }
+            if waiting_bytes(&conn.stream) > 0 {
+                continue;
+            }
+            closable = Some(closable.map_or(*id, |oldest| oldest.min(*id)));
+        }
+        if let Some(gone) = closable.and_then(|id| conns.remove(&id)) {
+            let _ = gone.stream.shutdown(Shutdown::Both);
+            continue;
+        }
+        // Nothing may be closed now: wait for one to end, be answered or
+        // proven, or for the next grace to end. A connection skipped for
+        // bytes waiting is looked at again after one grace at the latest.
+        let wait =
+            graced_until.map_or(UNPROVEN_GRACE, |until| until.saturating_duration_since(now));
+        conns = shared
+            .room
+            .wait_timeout(conns, wait.max(Duration::from_millis(1)))
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+}
+
+/// How many bytes wait unread in `stream`'s socket (`FIONREAD`): asked of
+/// the kernel, nothing read, never blocking. 0 when it cannot be asked.
+#[cfg(unix)]
+fn waiting_bytes(stream: &TcpStream) -> usize {
+    use std::os::fd::AsRawFd;
+    let mut waiting: libc::c_int = 0;
+    // SAFETY: FIONREAD writes one int through the pointer it is given.
+    let asked = unsafe { libc::ioctl(stream.as_raw_fd(), libc::FIONREAD, &mut waiting) };
+    if asked == 0 {
+        usize::try_from(waiting).unwrap_or(0)
+    } else {
+        0
+    }
+}
+
+#[cfg(windows)]
+fn waiting_bytes(stream: &TcpStream) -> usize {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{FIONREAD, ioctlsocket};
+    let mut waiting: u32 = 0;
+    // SAFETY: FIONREAD writes one u32 through the pointer it is given; the
+    // socket is open for as long as `stream` is.
+    let asked = unsafe { ioctlsocket(stream.as_raw_socket() as usize, FIONREAD, &mut waiting) };
+    if asked == 0 {
+        usize::try_from(waiting).unwrap_or(0)
+    } else {
+        0
     }
 }
 
@@ -882,6 +971,163 @@ mod tests {
     fn shared(host: &Arc<LogHost>) -> Shared {
         let host: Arc<dyn Host> = Arc::clone(host) as Arc<dyn Host>;
         Shared::new(host, 1, Vec::new())
+    }
+
+    use std::io::{Read as _, Write as _};
+
+    /// [`shared`], where a local `shared` hides it.
+    fn shared_for(host: &Arc<LogHost>) -> Shared {
+        shared(host)
+    }
+
+    /// `count` loopback connections as the page tracks them (the server's
+    /// ends, opened `age` ago), with the client ends the test writes into.
+    /// No thread reads the server ends: what a client writes waits unread.
+    fn tracked(shared: &Shared, count: usize, age: Duration) -> Vec<(u64, TcpStream)> {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut clients = Vec::new();
+        let mut conns = lock(&shared.conns);
+        for _ in 0..count {
+            let client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let (server, _) = listener.accept().unwrap();
+            let id = shared.next();
+            conns.insert(
+                id,
+                Conn {
+                    stream: server,
+                    proven: false,
+                    headed: false,
+                    opened: Instant::now() - age,
+                },
+            );
+            clients.push((id, client));
+        }
+        clients
+    }
+
+    /// Waits until the server has the bytes the client wrote.
+    fn arrived(shared: &Shared, id: u64, bytes: usize) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while waiting_bytes(&lock(&shared.conns)[&id].stream) < bytes {
+            assert!(Instant::now() < deadline, "the bytes never arrived");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_request_waiting_unread_is_never_closed_to_make_room() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = LogHost::new(temp.path());
+        let shared = shared(&host);
+        let clients = tracked(&shared, MAX_UNPROVEN, Duration::from_secs(5));
+        // The oldest has sent its whole request; its thread has not read it.
+        let request = b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+        let (oldest, mut browser) = clients.into_iter().next().unwrap();
+        browser.write_all(request).unwrap();
+        arrived(&shared, oldest, request.len());
+        let conns = make_room(&shared).unwrap();
+        assert!(
+            conns.contains_key(&oldest),
+            "the waiting request was closed"
+        );
+        assert!(
+            !conns.contains_key(&(oldest + 1)),
+            "the next oldest made room"
+        );
+        assert_eq!(conns.len(), MAX_UNPROVEN - 1);
+    }
+
+    #[test]
+    fn a_dribbling_flooder_is_closed_to_make_room() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = LogHost::new(temp.path());
+        let shared = shared(&host);
+        let mut clients = tracked(&shared, MAX_UNPROVEN, Duration::from_secs(5));
+        // Each has dribbled most of a request, and its own thread (here, the
+        // test) has read what came: nothing waits, however much was sent.
+        for (id, client) in &mut clients {
+            let dribbled = b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Slow: aaaaaaaa";
+            client.write_all(dribbled).unwrap();
+            arrived(&shared, *id, dribbled.len());
+            let mut read = vec![0_u8; dribbled.len()];
+            let conns = lock(&shared.conns);
+            (&conns[id].stream).read_exact(&mut read).unwrap();
+        }
+        let started = Instant::now();
+        let conns = make_room(&shared).unwrap();
+        assert!(started.elapsed() < UNPROVEN_GRACE, "it waited");
+        assert!(
+            !conns.contains_key(&clients[0].0),
+            "the oldest dribbler stays"
+        );
+        assert_eq!(conns.len(), MAX_UNPROVEN - 1);
+        drop(conns);
+        // And its client sees the connection closed.
+        let mut byte = [0_u8; 1];
+        clients[0]
+            .1
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        assert!(matches!(clients[0].1.read(&mut byte), Ok(0) | Err(_)));
+    }
+
+    #[test]
+    fn a_young_connection_is_not_closed_and_the_new_one_waits() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = LogHost::new(temp.path());
+        let shared = Arc::new(shared(&host));
+        let clients = tracked(&shared, MAX_UNPROVEN, Duration::ZERO);
+        let opened = Instant::now();
+        let waiter = {
+            let shared = Arc::clone(&shared);
+            std::thread::spawn(move || {
+                let conns = make_room(&shared).unwrap();
+                (Instant::now(), conns.len())
+            })
+        };
+        let (made, left) = waiter.join().unwrap();
+        // Nothing was closed while every one was within its grace: the new
+        // connection waited its turn, then the oldest made room.
+        assert!(
+            made.duration_since(opened) + Duration::from_millis(5) >= UNPROVEN_GRACE,
+            "room made after {:?}",
+            made.duration_since(opened)
+        );
+        assert_eq!(left, MAX_UNPROVEN - 1);
+        assert!(!lock(&shared.conns).contains_key(&clients[0].0));
+
+        // One ending wakes the wait at once: no grace to wait out.
+        let shared = Arc::new(shared_for(&host));
+        let clients = tracked(&shared, MAX_UNPROVEN, Duration::ZERO);
+        let waiter = {
+            let shared = Arc::clone(&shared);
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                let conns = make_room(&shared).unwrap();
+                (started.elapsed(), conns.len())
+            })
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        shared.ended(clients[0].0);
+        let (waited, left) = waiter.join().unwrap();
+        assert!(waited < UNPROVEN_GRACE, "{waited:?}");
+        assert_eq!(left, MAX_UNPROVEN - 1);
+
+        // A page stopping ends the wait.
+        let shared = Arc::new(shared_for(&host));
+        let _clients = tracked(&shared, MAX_UNPROVEN, Duration::ZERO);
+        let waiter = {
+            let shared = Arc::clone(&shared);
+            std::thread::spawn(move || make_room(&shared).is_none())
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        shared.stopping.store(true, Ordering::SeqCst);
+        {
+            let _conns = lock(&shared.conns);
+            shared.room.notify_all();
+        }
+        assert!(waiter.join().unwrap());
     }
 
     #[test]

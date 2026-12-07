@@ -51,6 +51,8 @@ windows-sys = { workspace = true, features = [
     "Win32_System_Time",
     # A mod's output in the system's code page (step 6, mods).
     "Win32_Globalization",
+    # The page: how many bytes wait unread in a connection (FIONREAD).
+    "Win32_Networking_WinSock",
 ] }
 
 [dev-dependencies]
