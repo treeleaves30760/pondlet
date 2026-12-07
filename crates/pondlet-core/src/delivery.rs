@@ -120,6 +120,29 @@ pub fn gate(input: &GateInput) -> Gate {
     if !input.running {
         return closed("it is not running");
     }
+    // The terminal's watcher and the activity source are two threads, and
+    // the watcher can be first: `last_output_ms` then says the program drew
+    // while the state still reads `unknown` (nothing drawn). Nothing would
+    // look at this gate again - the output that opens it has come, and
+    // activity is no authoritative change - so a briefing waited for ever
+    // (seen on macOS). With no authoritative source, the output decides, as
+    // the activity source will: within the window `working`, past it `idle`.
+    let mut input = std::borrow::Cow::Borrowed(input);
+    if input.turn.is_none()
+        && input.state == AgentState::Unknown
+        && input.source == Source::None
+        && input.last_output_ms > 0
+    {
+        let fresh = input.now_ms.saturating_sub(input.last_output_ms) < ACTIVITY_WINDOW_MS;
+        let owned = input.to_mut();
+        owned.state = if fresh {
+            AgentState::Working
+        } else {
+            AgentState::Idle
+        };
+        owned.source = Source::Activity;
+    }
+    let input = &*input;
     // An agent with no authoritative source that opted in: while the
     // activity window runs it is `working`, and the window's end is a time.
     if input.turn.is_none()
@@ -353,6 +376,35 @@ mod tests {
 
     fn is_closed(gate: &Gate) -> bool {
         matches!(gate, Gate::Closed { .. })
+    }
+
+    /// The watcher saw the program's first output before the activity
+    /// source did: the state still reads `unknown`, `last_output_ms` says
+    /// it drew. The gate must not close on "drawn nothing yet" (nothing
+    /// would look at it again): within the window it waits for the window's
+    /// end, past it it goes on as for an idle program.
+    #[test]
+    fn output_the_activity_source_has_not_seen_yet_still_counts() {
+        let mut input = idle_agent();
+        input.turn = None;
+        input.ready_once = false;
+        input.deliver = Deliver::Unconfirmed;
+        input.state = AgentState::Unknown;
+        input.source = Source::None;
+        input.last_typed_ms = 0;
+        input.last_output_ms = NOW - 100;
+        assert_eq!(
+            gate(&input),
+            Gate::WaitUntil {
+                at_ms: NOW - 100 + ACTIVITY_WINDOW_MS,
+                why: "its terminal is still producing output".to_owned(),
+            }
+        );
+        input.last_output_ms = NOW - ACTIVITY_WINDOW_MS - 100;
+        assert_eq!(gate(&input), Gate::Open);
+        // Nothing drawn at all is still "nothing drawn".
+        input.last_output_ms = 0;
+        assert!(is_closed(&gate(&input)));
     }
 
     #[test]
