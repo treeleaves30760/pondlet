@@ -234,8 +234,14 @@ fn delivery_reads(env: &Env, name: &str, needle: &str) -> (Vec<Read>, Read) {
         }
         assert!(
             Instant::now() < deadline,
-            "no Enter after {needle:?}: {:?}",
-            received(env, name)
+            "no Enter after {needle:?}: {:?}\nthe stub printed: {:?}\nthe daemon's lines on it:\n{}",
+            received(env, name),
+            printed(env, name),
+            log_text(env)
+                .lines()
+                .filter(|line| line.contains(&format!("/{name}")))
+                .collect::<Vec<_>>()
+                .join("\n")
         );
         std::thread::sleep(Duration::from_millis(50));
     }
