@@ -15,7 +15,10 @@
 //!
 //! Both sides use overlapped I/O on Windows, so one thread can read a
 //! connection while another writes it (a subscription, an attached
-//! terminal); a synchronous pipe handle would serialise the two.
+//! terminal); a synchronous pipe handle would serialise the two. A
+//! shutdown ends a connection for good on both: a read pending then or
+//! issued later returns end-of-stream, a write an error (on Windows each
+//! operation also waits on the pipe's "shut" event, set by the shutdown).
 
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -338,12 +341,13 @@ mod sys {
 mod sys {
     use super::*;
     use std::ptr;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND,
         ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY,
         ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError,
-        HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+        HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::Security::Authorization::{
         ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
@@ -364,8 +368,8 @@ mod sys {
         PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
     };
     use windows_sys::Win32::System::Threading::{
-        CreateEventW, GetCurrentProcess, OpenProcess, OpenProcessToken,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        CreateEventW, GetCurrentProcess, INFINITE, OpenProcess, OpenProcessToken,
+        PROCESS_QUERY_LIMITED_INFORMATION, SetEvent, WaitForMultipleObjects,
     };
 
     /// An owned handle, closed on drop.
@@ -405,11 +409,31 @@ mod sys {
     pub struct Stream {
         pipe: Handle,
         server: bool,
+        /// Set once by [`Stream::shutdown`], never reset: every read and
+        /// write waits on it beside its own completion, so one issued after
+        /// the shutdown ends at once, as on Unix.
+        shut: Handle,
+        /// The same, read without a system call before an operation starts.
+        is_shut: AtomicBool,
     }
 
     impl Stream {
-        /// One overlapped read or write, waited for.
+        fn new(pipe: Handle, server: bool) -> io::Result<Self> {
+            // SAFETY: null attributes and name; manual-reset, unsignalled.
+            let shut = Handle::new(unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) })?;
+            Ok(Self {
+                pipe,
+                server,
+                shut,
+                is_shut: AtomicBool::new(false),
+            })
+        }
+
+        /// One overlapped read or write, waited for - or ended by a shutdown.
         fn io(&self, read: bool, buf: *mut u8, len: usize) -> io::Result<usize> {
+            if self.is_shut.load(Ordering::SeqCst) {
+                return finish(read, ERROR_OPERATION_ABORTED);
+            }
             let len = u32::try_from(len).unwrap_or(u32::MAX);
             // SAFETY: null attributes and name; manual-reset, unsignalled.
             let event = Handle::new(unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) })?;
@@ -432,9 +456,22 @@ mod sys {
                 if code != ERROR_IO_PENDING {
                     return finish(read, code);
                 }
+                // Pending: its completion or the shutdown, whichever is
+                // first. A shutdown that came between the look at
+                // `is_shut` and the start cancelled nothing, but its event
+                // is set, so this wait ends at once.
+                let handles = [event.0, self.shut.0];
+                // SAFETY: two live handles; no timeout.
+                let woke = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) };
+                if woke != WAIT_OBJECT_0 {
+                    // SAFETY: this operation's own OVERLAPPED, still live.
+                    unsafe { CancelIoEx(self.pipe.0, &overlapped) };
+                }
             }
             let mut done = 0_u32;
-            // SAFETY: the same handle and OVERLAPPED; wait for completion.
+            // SAFETY: the same handle and OVERLAPPED; the operation has ended
+            // or was cancelled, so this waits only for its completion to be
+            // posted. What it read before a cancel is still returned.
             if unsafe { GetOverlappedResult(self.pipe.0, &overlapped, &mut done, 1) } == 0 {
                 // SAFETY: plain call.
                 return finish(read, unsafe { GetLastError() });
@@ -457,7 +494,13 @@ mod sys {
             self.io(false, buf.as_ptr().cast_mut(), buf.len())
         }
 
+        /// Ends this connection's reads and writes for good, from any
+        /// thread, as often as called: those pending end now, those issued
+        /// later at once (a read with end-of-stream, a write with an error).
         pub fn shutdown(&self) {
+            self.is_shut.store(true, Ordering::SeqCst);
+            // SAFETY: a live event handle.
+            unsafe { SetEvent(self.shut.0) };
             // SAFETY: cancels this handle's pending I/O on every thread.
             unsafe { CancelIoEx(self.pipe.0, ptr::null()) };
         }
@@ -678,7 +721,7 @@ mod sys {
             // A fresh instance before handing this one out, so a client
             // connecting meanwhile waits rather than finds no daemon.
             self.pending = Some(self.instance(false)?);
-            Ok(Stream { pipe, server: true })
+            Stream::new(pipe, true)
         }
     }
 
@@ -699,10 +742,7 @@ mod sys {
                 )
             };
             if raw != INVALID_HANDLE_VALUE {
-                let stream = Stream {
-                    pipe: Handle::new(raw)?,
-                    server: false,
-                };
+                let stream = Stream::new(Handle::new(raw)?, false)?;
                 let pid = stream.peer_pid().ok_or_else(io::Error::last_os_error)?;
                 if !runs_as_me(pid).unwrap_or(false) {
                     return Err(io::Error::new(
@@ -868,14 +908,147 @@ mod tests {
         let _client = client.join().unwrap();
         let reader = {
             let server = server.clone();
-            std::thread::spawn(move || {
+            within(move || {
                 let mut buffer = [0_u8; 8];
-                (&server).read(&mut buffer)
+                (&server)
+                    .read(&mut buffer)
+                    .map_err(|error| error.to_string())
             })
         };
+        // Usually the read is pending by now; if the reader has not got that
+        // far, it starts after the shutdown. Either way it must end.
         std::thread::sleep(std::time::Duration::from_millis(100));
         server.shutdown();
-        assert_eq!(reader.join().unwrap().unwrap(), 0);
+        assert_eq!(answer(&reader, "the read"), Ok(0));
+    }
+
+    /// Runs `body` on a thread of its own; [`answer`] waits for its result
+    /// with a bound, so an operation that never ends fails the test instead
+    /// of hanging it.
+    fn within<T: Send + 'static>(
+        body: impl FnOnce() -> T + Send + 'static,
+    ) -> std::sync::mpsc::Receiver<T> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(body());
+        });
+        rx
+    }
+
+    fn answer<T>(rx: &std::sync::mpsc::Receiver<T>, what: &str) -> T {
+        rx.recv_timeout(std::time::Duration::from_secs(60))
+            .unwrap_or_else(|_| panic!("{what} did not end in 60 s"))
+    }
+
+    #[test]
+    fn a_read_after_a_shutdown_is_the_end_of_the_stream() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_endpoint, client, mut listener) = pair(temp.path());
+        let server = listener.accept().unwrap();
+        let _client = client.join().unwrap();
+        server.shutdown();
+        let reader = {
+            let server = server.clone();
+            within(move || {
+                let mut buffer = [0_u8; 8];
+                (&server)
+                    .read(&mut buffer)
+                    .map_err(|error| error.to_string())
+            })
+        };
+        assert_eq!(answer(&reader, "a read after the shutdown"), Ok(0));
+    }
+
+    #[test]
+    fn a_write_after_a_shutdown_fails() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_endpoint, client, mut listener) = pair(temp.path());
+        let server = listener.accept().unwrap();
+        let _client = client.join().unwrap();
+        server.shutdown();
+        let writer = {
+            let server = server.clone();
+            within(move || {
+                (&server)
+                    .write_all(b"too late")
+                    .map_err(|error| error.kind())
+            })
+        };
+        assert_eq!(
+            answer(&writer, "a write after the shutdown"),
+            Err(io::ErrorKind::BrokenPipe)
+        );
+    }
+
+    #[test]
+    fn a_second_shutdown_is_harmless() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_endpoint, client, mut listener) = pair(temp.path());
+        let server = listener.accept().unwrap();
+        let _client = client.join().unwrap();
+        server.shutdown();
+        let other = server.clone();
+        within(move || other.shutdown());
+        server.shutdown();
+        let reader = within(move || {
+            let mut buffer = [0_u8; 8];
+            (&server)
+                .read(&mut buffer)
+                .map_err(|error| error.to_string())
+        });
+        assert_eq!(answer(&reader, "a read after two shutdowns"), Ok(0));
+    }
+
+    /// What the daemon's connection guard and the TUI's streams do: a
+    /// thread keeps a clone and reads in a loop; another shuts the
+    /// connection, here certainly while the reader is between two reads.
+    /// The reader must end and let go of its clone, so the pipe closes and
+    /// the other side sees the end.
+    #[test]
+    fn a_reader_between_reads_ends_and_lets_the_connection_close() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_endpoint, client, mut listener) = pair(temp.path());
+        let server = listener.accept().unwrap();
+        let client = client.join().unwrap();
+        (&client).write_all(b"one").unwrap();
+        let (between_tx, between_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let reader = {
+            let server = server.clone();
+            within(move || {
+                let mut buffer = [0_u8; 3];
+                let mut reads = Vec::new();
+                loop {
+                    let read = (&server)
+                        .read(&mut buffer)
+                        .map_err(|error| error.to_string());
+                    let end = !matches!(read, Ok(n) if n > 0);
+                    reads.push(read);
+                    if end {
+                        return reads;
+                    }
+                    // Between two reads: the shutdown comes now.
+                    between_tx.send(()).unwrap();
+                    go_rx.recv().unwrap();
+                }
+            })
+        };
+        between_rx
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the first read");
+        server.shutdown();
+        go_tx.send(()).unwrap();
+        assert_eq!(answer(&reader, "the reader"), vec![Ok(3), Ok(0)]);
+        // The reader's clone is gone: this is the last, and with it the pipe.
+        assert_eq!(Arc::strong_count(&server.inner), 1);
+        drop(server);
+        let peer = within(move || {
+            let mut buffer = [0_u8; 8];
+            (&client)
+                .read(&mut buffer)
+                .map_err(|error| error.to_string())
+        });
+        assert_eq!(answer(&peer, "the other side's read"), Ok(0));
     }
 
     #[cfg(windows)]

@@ -256,17 +256,6 @@ in the changelog. What it left:
   purpose without a test hook. The stop still does not wait for a killed command to be gone
   before the daemon exits: on Unix a kill to the process group is immediate, and on Windows
   the job ends with the daemon.
-- **On Windows a read issued after `Conn::shutdown` never ends.** The pipe's `shutdown`
-  (`endpoint.rs`, `CancelIoEx`) cancels only the I/O pending at that moment. A thread that
-  reads after it blocks for ever, keeping its clone of the pipe open. A test that shuts the
-  connection down first and then reads did not return in 5 s on Windows. On Unix
-  `shutdown(Both)` makes later reads return 0. It showed under heavy load as
-  `endpoint::tests::a_shutdown_unblocks_a_reader_on_another_thread` hanging for over an hour:
-  its reader had not reached `ReadFile` within the test's 100 ms. The callers that rely on it
-  are the daemon's `Counted::drop` and the TUI's stream clean-up. A fix without polling: a
-  manual-reset "shut" event per pipe, set by `shutdown`. Each read or write would wait on its
-  own event and on the shut event together (`WaitForMultipleObjects`). Once the shut event is
-  set, the operation is cancelled and a read returns 0.
 - **The board write's own time has a bound only in the tests** (p95 1500 ms, against the worst
   seen of 358 ms on GitHub's Linux runner): the daemon does not watch it in use.
 
