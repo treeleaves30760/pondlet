@@ -237,18 +237,17 @@ in the changelog. What it left:
   held sockets and a client opening more as fast as it can) the browser's 12 rounds took
   2.2 s instead of 0.4 s; nothing is refused. If that wait shows up in real use, weigh a
   shorter grace.
-- **Confirm the macOS briefing fix with repeated runs.** `tests/topology.rs`
-  `unconfirmed_delivery_into_a_program_that_echoes` failed on the macOS runner once in seven CI
-  runs and once in ten runs of the whole `topology` binary. The cause was a race between two
-  threads. The terminal's watcher saw the program's only output first and looked at the gate.
-  The state cell had not yet recorded that output, so the gate read `unknown` and closed on
-  "it has drawn nothing yet". Nothing looked at it again. The gate now takes such output as
-  activity (`pondlet-core/src/delivery.rs`). The test alone passed 30 of 30 runs before the fix,
-  because it fails only under the load of the whole binary. So the confirmation is the whole
-  binary, repeated: run the workflow by hand from Actions > repeat > Run workflow, or
-  `gh workflow run repeat.yml -f os=macos-latest -f "test=--test topology" -f count=10`. About
-  2.7 minutes a run on macOS. It builds once, runs the test `count` times without stopping at a
-  failure, keeps each failing run's output as an artifact, and fails if any run failed.
+- **A failure seen once in many runs is chased with the `repeat` workflow.** Started by hand
+  (Actions > repeat > Run workflow, or `gh workflow run repeat.yml -f os=macos-latest -f
+  "test=--test topology" -f count=10`). It builds once, runs the test `count` times without
+  stopping at a failure, keeps each failing run's output as an artifact, and fails if any run
+  failed. Run the whole binary when a test fails only under the load of its neighbours: the
+  macOS briefing race failed 1 in 10 that way and 0 in 30 alone.
+- **On Windows the other side learns of a shutdown only when the pipe closes.** A
+  `Conn::shutdown` now ends this side's reads and writes at once on every platform, but on Unix
+  it also tells the peer (it reads end of stream at once). On Windows the peer sees the end only
+  when the last handle is closed, which follows as soon as the readers let go of it. Nothing
+  relies on the earlier notice so far.
 - **A mod's command started as the daemon stops has no test of its own.** A start that came
   after the stop's sweep of running commands now starts nothing (`run_job` looks at
   `stopping` under the registry's lock). Before that, on Unix, such a command outlived the

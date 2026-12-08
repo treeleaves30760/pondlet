@@ -765,6 +765,12 @@ pub struct Wakes {
     pub mod_events: u64,
     #[serde(default)]
     pub mod_dropped: u64,
+    /// The clock's next deadline (milliseconds since the epoch), when one
+    /// is set: a wake still to come. A test that counts the wakes over a
+    /// span waits until there is none, so a timer set before the span
+    /// (an agent's activity window) is not counted in it.
+    #[serde(default)]
+    pub clock_next_ms: Option<u64>,
 }
 
 /// One agent as `ls` and `status` show it.

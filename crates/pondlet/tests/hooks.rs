@@ -1404,8 +1404,24 @@ fn a_hook_event_costs_one_request_and_no_process() {
         agent.state == AgentState::Idle
     });
     let pid = env.daemon_pid().unwrap();
+    // The agent's start-up output set the clock for the end of its activity
+    // window: that wake belongs to the output, not to the hook events below,
+    // and on a slow machine it would fall inside their span. The count
+    // starts once the clock has nothing set.
+    let deadline = Instant::now() + SLOW;
+    let info_before: pondlet::protocol::ServeInfo = loop {
+        let info: pondlet::protocol::ServeInfo = client.call(&Request::Info).unwrap();
+        if info.wakes.clock_next_ms.is_none() {
+            break info;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the clock kept a deadline: {:?}",
+            info.wakes
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
     let children_before = pondlet_term::tree::child_pids(pid).unwrap_or_default();
-    let info_before: pondlet::protocol::ServeInfo = client.call(&Request::Info).unwrap();
     let mut agent = as_agent(&env, "a");
     let mut round_trips = Vec::new();
     let mut daemon_us = Vec::new();

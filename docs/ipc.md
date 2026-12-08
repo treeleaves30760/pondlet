@@ -194,7 +194,7 @@ by the daemon's screen model at `cols`, as rows of runs in the `screen` frame's 
 trailing blank rows left out - what a client without a terminal emulator (the page) draws.
 `info`'s `wakes` gained `mod_processes` (commands started), `mod_dispatches` (event looks),
 `mod_dispatch_us` (the dispatcher's own time on them), `mod_events` (queued) and
-`mod_dropped`.
+`mod_dropped`. It later gained `clock_next_ms?`: the clock's next deadline, when one is set.
 
 *(step 9)* `AgentView` gained `hooks?`: `{tool?, installed, reason?, via?, heard, last_event?}` -
 the hook adapter chosen for the agent's latest run, whether its per-run hook configuration was

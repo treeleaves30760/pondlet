@@ -2462,6 +2462,7 @@ impl Daemon {
                 mod_dispatch_us: self.mods_wakes().2,
                 mod_events: self.mods_wakes().3,
                 mod_dropped: self.mods_wakes().4,
+                clock_next_ms: *lock(&self.clock.next),
             },
         }
     }
