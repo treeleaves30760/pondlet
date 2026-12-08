@@ -210,20 +210,103 @@ fn assert_not_received(env: &Env, name: &str, needle: &str, quiet: Duration) {
 /// A stub's read: when, and the bytes.
 type Read = (u64, Vec<u8>);
 
-/// The longest time between two lines the stub printed as `echo` within
-/// `from..until` (its own clock): a pause the delivery rule may take for
-/// quiet. For a failure's message only.
-fn longest_echo_pause(env: &Env, name: &str, from: u64, until: u64) -> u64 {
-    let echoes: Vec<u64> = printed(env, name)
-        .into_iter()
-        .filter(|(at, note)| note == "echo" && (from..until).contains(at))
-        .map(|(at, _)| at)
-        .collect();
-    echoes
-        .windows(2)
-        .map(|pair| pair[1] - pair[0])
-        .max()
-        .unwrap_or(0)
+/// The stub's echo lines around one delivery's Enter, on its own clock.
+struct EchoesAcross {
+    /// The last text read of the delivery.
+    text_at: u64,
+    /// The Enter's read.
+    enter: u64,
+    /// Every `echo` from `text_at` up to the Enter, in order.
+    before: Vec<u64>,
+    /// The first `echo` at or after the Enter; `None` if none came before
+    /// the stub's echo run was over.
+    after: Option<u64>,
+    /// When the stub's echo run ended (`text_at` + its `echo=` option).
+    run_end: u64,
+}
+
+impl EchoesAcross {
+    /// The stub's longest pause around the Enter: the largest gap in the
+    /// text's time, every echo before the Enter, and the first echo at or
+    /// after it. The gap that spans the Enter is the one that matters: a
+    /// stub that stalls for the rule's quiet gets its Enter during the
+    /// stall, so its next echo comes after the Enter. With no echo after
+    /// the Enter while its run lasted, the stub was silent from its last
+    /// echo to the end of the run (open-ended); an Enter after the run
+    /// ended leaves no gap to count there (the stub had finished, so any
+    /// lateness is the daemon's).
+    fn pause(&self) -> u64 {
+        let mut times = vec![self.text_at];
+        times.extend(&self.before);
+        match self.after {
+            Some(after) => times.push(after),
+            None if self.enter < self.run_end => times.push(self.run_end),
+            None => {}
+        }
+        times
+            .windows(2)
+            .map(|pair| pair[1].saturating_sub(pair[0]))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The echo times around the Enter (ms after the text) and the daemon's
+    /// log lines for the agent: which side was late.
+    fn describe(&self, env: &Env, name: &str) -> String {
+        let from = self.before.len().saturating_sub(5);
+        let before: Vec<u64> = self.before[from..]
+            .iter()
+            .map(|at| at - self.text_at)
+            .collect();
+        let after = match self.after {
+            Some(at) => format!("{} ms", at - self.text_at),
+            None => "none while its run lasted".to_owned(),
+        };
+        format!(
+            "the stub's longest pause: {} ms; its last echoes before the Enter at {} ms: \
+             {before:?} ms, the first at or after it: {after} (all after the text)\n\
+             the daemon's lines on it:\n{}",
+            self.pause(),
+            self.enter - self.text_at,
+            daemon_lines(env, name)
+        )
+    }
+}
+
+/// The stub's echoes across a delivery's Enter. `run`: its `echo=` option.
+/// The stub stamps an echo before it writes it and logs it after, so the
+/// first echo after the Enter may reach its log late: this waits for it,
+/// until a while after the echo run is over.
+fn echoes_across(env: &Env, name: &str, text_at: u64, enter: u64, run: u64) -> EchoesAcross {
+    let run_end = text_at + run;
+    loop {
+        let mut echoes: Vec<u64> = printed(env, name)
+            .into_iter()
+            .filter(|(at, note)| note == "echo" && *at >= text_at)
+            .map(|(at, _)| at)
+            .collect();
+        echoes.sort_unstable();
+        let after = echoes.iter().copied().find(|at| *at >= enter);
+        if after.is_some() || pondlet_core::now_ms() > run_end + 1500 {
+            return EchoesAcross {
+                text_at,
+                enter,
+                before: echoes.into_iter().filter(|at| *at < enter).collect(),
+                after,
+                run_end,
+            };
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The daemon's log lines on one agent.
+fn daemon_lines(env: &Env, name: &str) -> String {
+    log_text(env)
+        .lines()
+        .filter(|line| line.contains(&format!("/{name}")))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn delivery_reads(env: &Env, name: &str, needle: &str) -> (Vec<Read>, Read) {
@@ -237,11 +320,7 @@ fn delivery_reads(env: &Env, name: &str, needle: &str) -> (Vec<Read>, Read) {
             "no Enter after {needle:?}: {:?}\nthe stub printed: {:?}\nthe daemon's lines on it:\n{}",
             received(env, name),
             printed(env, name),
-            log_text(env)
-                .lines()
-                .filter(|line| line.contains(&format!("/{name}")))
-                .collect::<Vec<_>>()
-                .join("\n")
+            daemon_lines(env, name)
         );
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -531,28 +610,50 @@ fn the_delivery_rule_on_bytes() {
     assert!(!text.contains("xxxxxxxxxx"), "the long text was typed");
 
     // Step 4: Enter waits for the echo to settle (150 ms quiet) ...
-    send(&env, &mut client, "echoey", "m-echo");
-    await_received(&env, "echoey", "m-echo");
-    let (text_reads, enter) = delivery_reads(&env, "echoey", "m-echo");
-    let echoes: Vec<u64> = printed(&env, "echoey")
-        .iter()
-        .filter(|(at, note)| note == "echo" && *at < enter.0)
-        .map(|(at, _)| *at)
-        .collect();
-    let last_echo = *echoes.iter().max().expect("the stub echoed");
+    // The Enter after the last echo it saw holds whatever the stub does.
+    // That the echo had ended holds only while the stub really kept
+    // echoing: when the stub itself stalled for the rule's quiet, the
+    // Enter was right and the round proves nothing, so it is tried again
+    // (at most three rounds).
+    let mut broken = Vec::new();
+    for round in 1..=3 {
+        let needle = format!("m-echo-{round}");
+        send(&env, &mut client, "echoey", &needle);
+        await_received(&env, "echoey", &needle);
+        let (text_reads, enter) = delivery_reads(&env, "echoey", &needle);
+        let echoes: Vec<u64> = printed(&env, "echoey")
+            .iter()
+            .filter(|(at, note)| note == "echo" && *at < enter.0)
+            .map(|(at, _)| *at)
+            .collect();
+        let last_echo = *echoes.iter().max().expect("the stub echoed");
+        assert!(
+            enter.0 >= last_echo + 140,
+            "Enter {} ms after the last echo",
+            enter.0 - last_echo
+        );
+        let text_at = text_reads.last().unwrap().0;
+        let across = echoes_across(&env, "echoey", text_at, enter.0, 300);
+        let pause = across.pause();
+        if pause >= pondlet_core::delivery::SEEN_QUIET_MS {
+            println!("  echoey, round {round}: the stub itself paused {pause} ms; again");
+            broken.push(pause);
+            settle(&env, &mut client, "echoey");
+            continue;
+        }
+        assert!(
+            enter.0 >= text_reads[0].0 + 250,
+            "Enter before the echo ended; {}",
+            across.describe(&env, "echoey")
+        );
+        break;
+    }
     assert!(
-        enter.0 >= last_echo + 140,
-        "Enter {} ms after the last echo",
-        enter.0 - last_echo
+        broken.len() < 3,
+        "the stub could not keep echoing in three rounds (its pauses: {broken:?} ms)"
     );
-    assert!(
-        enter.0 >= text_reads[0].0 + 250,
-        "Enter before the echo ended"
-    );
-    // ... but at most 1 s after the text. This holds only while the stub
-    // really keeps echoing: when the stub itself stalled for the rule's
-    // quiet (seen on macOS CI runners), the Enter was right and the round
-    // proves nothing, so it is tried again (at most three rounds).
+    // ... but at most 1 s after the text. Again only while the stub really
+    // keeps echoing (a stall was seen on macOS and Windows CI runners).
     let mut broken = Vec::new();
     for round in 1..=3 {
         let needle = format!("m-chatty-{round}");
@@ -560,7 +661,8 @@ fn the_delivery_rule_on_bytes() {
         await_received(&env, "chatty", &needle);
         let (text_reads, enter) = delivery_reads(&env, "chatty", &needle);
         let text_at = text_reads.last().unwrap().0;
-        let pause = longest_echo_pause(&env, "chatty", text_at, enter.0);
+        let across = echoes_across(&env, "chatty", text_at, enter.0, 4000);
+        let pause = across.pause();
         if pause >= pondlet_core::delivery::SEEN_QUIET_MS {
             println!("  chatty, round {round}: the stub itself paused {pause} ms; again");
             broken.push(pause);
@@ -571,8 +673,8 @@ fn the_delivery_rule_on_bytes() {
         let after = enter.0 - text_at;
         assert!(
             (900..=2000).contains(&after),
-            "Enter {after} ms after the text while it kept echoing (the stub's longest \
-             pause: {pause} ms)"
+            "Enter {after} ms after the text while it kept echoing; {}",
+            across.describe(&env, "chatty")
         );
         break;
     }
@@ -688,11 +790,12 @@ fn unconfirmed_delivery_into_a_program_that_echoes() {
         }
         let (text_reads, enter) = delivery_reads(&env, "busy", &needle);
         let text_at = text_reads.last().unwrap().0;
-        let pause = longest_echo_pause(&env, "busy", text_at, enter.0);
+        let across = echoes_across(&env, "busy", text_at, enter.0, 3000);
+        let pause = across.pause();
         assert!(
             pause >= pondlet_core::delivery::SEEN_QUIET_MS,
-            "Enter pressed into it: {got:?} (the stub's longest pause before the Enter: \
-             {pause} ms)"
+            "Enter pressed into it: {got:?}; {}",
+            across.describe(&env, "busy")
         );
         println!("  busy, round {round}: the stub itself paused {pause} ms; again");
         broken.push(pause);
