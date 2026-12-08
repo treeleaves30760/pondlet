@@ -218,6 +218,10 @@ pub(crate) struct Shared {
     /// Woken when the unproven connections may make room: one ended, was
     /// answered or proven, or the page is stopping ([`accept_loop`]).
     room: Condvar,
+    /// How often making room waited its whole time out (a grace, or the
+    /// look again at a connection with bytes waiting) instead of being
+    /// woken: what the tests read to tell "waited a grace out" from "slow".
+    room_timeouts: AtomicU64,
     /// Every open page (WebSocket), to tell them on stop.
     clients: Mutex<HashMap<u64, PageConn>>,
     refusals: Mutex<Refusals>,
@@ -236,6 +240,7 @@ impl Shared {
             sessions: Mutex::new(Vec::new()),
             conns: Mutex::new(HashMap::new()),
             room: Condvar::new(),
+            room_timeouts: AtomicU64::new(0),
             clients: Mutex::new(HashMap::new()),
             refusals: Mutex::new(Refusals {
                 since: Instant::now(),
@@ -866,11 +871,14 @@ fn make_room(shared: &Shared) -> Option<MutexGuard<'_, HashMap<u64, Conn>>> {
         // bytes waiting is looked at again after one grace at the latest.
         let wait =
             graced_until.map_or(UNPROVEN_GRACE, |until| until.saturating_duration_since(now));
-        conns = shared
+        let (woken, waited) = shared
             .room
             .wait_timeout(conns, wait.max(Duration::from_millis(1)))
-            .unwrap_or_else(PoisonError::into_inner)
-            .0;
+            .unwrap_or_else(PoisonError::into_inner);
+        if waited.timed_out() {
+            shared.room_timeouts.fetch_add(1, Ordering::Relaxed);
+        }
+        conns = woken;
     }
 }
 
@@ -1054,9 +1062,10 @@ mod tests {
             let conns = lock(&shared.conns);
             (&conns[id].stream).read_exact(&mut read).unwrap();
         }
-        let started = Instant::now();
         let conns = make_room(&shared).unwrap();
-        assert!(started.elapsed() < UNPROVEN_GRACE, "it waited");
+        // It closed one at once: it did not wait a grace out (counted, not
+        // timed, so a slow machine does not break it).
+        assert_eq!(shared.room_timeouts.load(Ordering::Relaxed), 0, "it waited");
         assert!(
             !conns.contains_key(&clients[0].0),
             "the oldest dribbler stays"
@@ -1098,21 +1107,22 @@ mod tests {
         assert_eq!(left, MAX_UNPROVEN - 1);
         assert!(!lock(&shared.conns).contains_key(&clients[0].0));
 
-        // One ending wakes the wait at once: no grace to wait out.
+        // One ending wakes the wait at once: no grace to wait out. Their
+        // graces are moved 10 s ahead, so the wait cannot end by its time
+        // first however slow the machine; it was woken, not timed out.
         let shared = Arc::new(shared_for(&host));
         let clients = tracked(&shared, MAX_UNPROVEN, Duration::ZERO);
+        for conn in lock(&shared.conns).values_mut() {
+            conn.opened += Duration::from_secs(10);
+        }
         let waiter = {
             let shared = Arc::clone(&shared);
-            std::thread::spawn(move || {
-                let started = Instant::now();
-                let conns = make_room(&shared).unwrap();
-                (started.elapsed(), conns.len())
-            })
+            std::thread::spawn(move || make_room(&shared).unwrap().len())
         };
         std::thread::sleep(Duration::from_millis(50));
         shared.ended(clients[0].0);
-        let (waited, left) = waiter.join().unwrap();
-        assert!(waited < UNPROVEN_GRACE, "{waited:?}");
+        let left = waiter.join().unwrap();
+        assert_eq!(shared.room_timeouts.load(Ordering::Relaxed), 0);
         assert_eq!(left, MAX_UNPROVEN - 1);
 
         // A page stopping ends the wait.
