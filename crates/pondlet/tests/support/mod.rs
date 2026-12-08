@@ -270,6 +270,37 @@ pub fn assert_gone(pid: u32) {
     }
 }
 
+/// The daemon's log, once it says `needle`.
+#[track_caller]
+pub fn await_log_line(env: &Env, needle: &str) -> String {
+    let deadline = Instant::now() + SLOW;
+    loop {
+        let log = std::fs::read_to_string(env.config.join("serve.log")).unwrap_or_default();
+        if log.contains(needle) {
+            return log;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the log never said {needle:?}; it ends:\n{}",
+            log.lines().rev().take(30).collect::<Vec<_>>().join("\n")
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The pid of the process the `<APP>_TEST_PAUSE_BEFORE_JOB` hook holds
+/// (a brain or a mod's command started but not yet in a job), once the
+/// daemon's log names it.
+#[track_caller]
+pub fn held_before_job(env: &Env) -> u32 {
+    let needle = "is held before its job until the daemon stops (test hook)";
+    let log = await_log_line(env, needle);
+    let line = log.lines().find(|line| line.contains(needle)).unwrap();
+    let (_, after) = line.split_once("(pid ").unwrap();
+    let (pid, _) = after.split_once(')').unwrap();
+    pid.parse().unwrap()
+}
+
 /// Waits until `check` holds, re-evaluating `fetch` (a status query) each
 /// time; panics with the last value after [`SLOW`].
 #[track_caller]

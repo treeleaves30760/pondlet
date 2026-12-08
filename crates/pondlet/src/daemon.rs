@@ -89,6 +89,11 @@ pub const DEFAULT_IDLE: Duration = Duration::from_secs(300);
 /// How long `down` and a stop wait for terminals to be gone.
 const TERMINAL_GRACE: Duration = Duration::from_secs(120);
 
+/// How long a stop waits for the brain calls and mod commands it ended to
+/// be gone: a brain is abandoned 10 s after its kill and its output read for
+/// at most 2 s more (`conductor`), a mod's pipes for at most 5 s.
+const CALLS_GRACE: Duration = Duration::from_secs(20);
+
 /// The most observations held for one terminal not mapped yet.
 const MAX_UNMAPPED: usize = 64;
 
@@ -623,7 +628,8 @@ pub struct Daemon {
     wakes_gate: AtomicU64,
     deliveries: AtomicU64,
     /// *(step 5)* The conductor's brain calls in flight, per workspace.
-    brains: conductor::Calls,
+    /// Shared with a stop, which waits for them to end.
+    brains: Arc<conductor::Calls>,
     wakes_conductor: AtomicU64,
     wakes_brain: AtomicU64,
     /// *(step 6, mods)* What runs of the mods, and what it cost.
@@ -716,7 +722,7 @@ pub fn run(options: Options) -> ExitCode {
         wakes_clock: AtomicU64::new(0),
         wakes_gate: AtomicU64::new(0),
         deliveries: AtomicU64::new(0),
-        brains: Mutex::new(HashMap::new()),
+        brains: Arc::new(Mutex::new(HashMap::new())),
         wakes_conductor: AtomicU64::new(0),
         wakes_brain: AtomicU64::new(0),
         mods: mods::Mods::default(),
@@ -1389,6 +1395,23 @@ impl Daemon {
         }
     }
 
+    /// Test hook: `<APP>_TEST_PAUSE_BEFORE_JOB=1` holds a brain or a mod's
+    /// command the daemon has just started, before it is put in a job of its
+    /// own, until the daemon is stopping and 3 s more: the instant in which
+    /// a stop can come between the two, made long enough to be tested.
+    fn pause_before_job_for_test(&self, what: &str, pid: u32) {
+        if !std::env::var(env_var("TEST_PAUSE_BEFORE_JOB")).is_ok_and(|value| value == "1") {
+            return;
+        }
+        self.log(&format!(
+            "{what} (pid {pid}) is held before its job until the daemon stops (test hook)"
+        ));
+        while !self.stopping.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_secs(3));
+    }
+
     fn begin_shutdown(&self, reason: &str) {
         if self.stopping.swap(true, Ordering::SeqCst) {
             return;
@@ -1408,6 +1431,12 @@ impl Daemon {
         self.page.stop("the daemon is stopping");
         self.cancel_all_brains();
         self.mods_shutdown();
+        // What the sweeps above ended is waited for below: a brain or a
+        // mod's command started just before them may not be in its job yet
+        // (it is ended as soon as it is), and an exit now would leave it
+        // running - nothing else would ever end it.
+        let brains_left = self.brain_calls_left();
+        let commands_left = self.mod_commands_left();
         let backend = Arc::clone(&self.backend);
         let config_dir = self.config_dir.clone();
         let endpoint = self.endpoint.clone();
@@ -1419,16 +1448,32 @@ impl Daemon {
         }
         spawn("shutdown", move || {
             let all_gone = backend.shutdown(TERMINAL_GRACE);
+            // Polled, only while stopping: each call or command leaves its
+            // registry when its process is gone (or abandoned, logged).
+            let deadline = Instant::now() + CALLS_GRACE;
+            let mut left = brains_left() + commands_left();
+            while left > 0 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+                left = brains_left() + commands_left();
+            }
             let _ = std::fs::remove_file(files::state_file(&config_dir));
             endpoint::remove_stale(&endpoint);
             let line = format!(
-                "{} [{}] stopped ({running} agent(s) {}); state file removed",
+                "{} [{}] stopped ({running} agent(s) {}{}); state file removed",
                 files::stamp(),
                 std::process::id(),
                 if all_gone {
                     "ended"
                 } else {
                     "did not all end in time"
+                },
+                if left > 0 {
+                    format!(
+                        "; {left} brain call(s) or mod command(s) still running after {} s, left behind",
+                        CALLS_GRACE.as_secs()
+                    )
+                } else {
+                    String::new()
                 }
             );
             if let Ok(mut file) = std::fs::OpenOptions::new().append(true).open(&logger_path) {

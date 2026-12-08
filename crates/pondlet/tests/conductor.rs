@@ -18,7 +18,10 @@ use std::time::{Duration, Instant};
 use pondlet::client::Client;
 use pondlet::protocol::{AgentView, Request, RunView, ServerFrame, WorkspaceView};
 use serde_json::Value;
-use support::{Env, Frames, SLOW, assert_gone, ctl, path_str, received, stub_argv, toml_argv};
+use support::{
+    Env, Frames, SLOW, assert_gone, await_log_line, ctl, held_before_job, path_str, received,
+    stub_argv, toml_argv,
+};
 
 fn main() {
     support::stub::maybe_run();
@@ -64,6 +67,14 @@ fn main() {
         (
             "the_conductor_has_no_terminal_and_a_restart_ends_its_brain",
             the_conductor_has_no_terminal_and_a_restart_ends_its_brain,
+        ),
+        (
+            "a_stopping_daemon_asks_its_brain_nothing_more",
+            a_stopping_daemon_asks_its_brain_nothing_more,
+        ),
+        (
+            "a_brain_started_as_the_daemon_stops_goes_with_it",
+            a_brain_started_as_the_daemon_stops_goes_with_it,
         ),
         (
             "local_times_channel_posts_and_an_agent_that_ends_at_once",
@@ -287,7 +298,14 @@ fn situation(prompt: &str) -> Value {
 /// Ups the team, waits for the stubs to be idle; returns the daemon's and
 /// the agents' pids.
 fn up(env: &Env, client_names: &[&str]) -> (u32, Vec<u32>) {
-    let up = env.json(&["up"]);
+    up_with(env, client_names, &[])
+}
+
+/// [`up`], with the daemon it starts given `vars` (test hooks).
+fn up_with(env: &Env, client_names: &[&str], vars: &[(&str, &str)]) -> (u32, Vec<u32>) {
+    let ran = env.run_with(&["up", "--json"], vars);
+    assert_eq!(ran.code, 0, "pondlet up failed: {ran:#?}");
+    let up = ran.json();
     assert!(
         up["not_started"].as_array().unwrap().is_empty(),
         "the conductor is not 'not started': {up:#}"
@@ -988,7 +1006,8 @@ fn the_conductor_has_no_terminal_and_a_restart_ends_its_brain() {
     ctl(&env, "dev", "report over to you");
     let brain_pid = pid_in(&brain::path(&brains, 1, "pid"));
     let child = pid_in(&brain::path(&brains, 1, "child"));
-    // A graceful stop ends the brain with the agents.
+    // A graceful stop ends the brain with the agents, and starts no other
+    // (the call it cut short is not asked again).
     env.stop_daemon();
     assert_gone(daemon);
     assert_gone(brain_pid);
@@ -996,6 +1015,7 @@ fn the_conductor_has_no_terminal_and_a_restart_ends_its_brain() {
     for pid in &pids {
         assert_gone(*pid);
     }
+    assert_no_brain(&brains, 2, "after the graceful stop");
     for name in ["dev", "reviewer"] {
         std::fs::remove_file(env.ws.join(format!("{name}.token"))).unwrap();
     }
@@ -1018,11 +1038,22 @@ fn the_conductor_has_no_terminal_and_a_restart_ends_its_brain() {
         ctl(&env, "dev", "hold");
         env.json(&["run", "build", "killed this time"]);
         await_received(&env, "dev", "killed this time");
+        // Brain 2 can only be this daemon's: no other was started before.
+        assert_no_brain(&brains, 2, "before the second daemon's report");
         ctl(&env, "dev", "report over to you again");
         let brain_pid = pid_in(&brain::path(&brains, 2, "pid"));
         let child = pid_in(&brain::path(&brains, 2, "child"));
         drop(client);
         let log_before = std::fs::read_to_string(env.config.join("serve.log")).unwrap_or_default();
+        // And this daemon's log names it as the brain it asked.
+        assert!(
+            log_before
+                .lines()
+                .any(|line| line.contains(&format!("[{daemon}] "))
+                    && line.contains("asking the conductor's brain")
+                    && line.contains(&format!("; pid {brain_pid},"))),
+            "the second daemon (pid {daemon}) never named brain pid {brain_pid}:\n{log_before}"
+        );
         kill_hard(daemon);
         assert_gone(daemon);
         for (what, pid) in [("the brain", brain_pid), ("the brain's child", child)] {
@@ -1057,18 +1088,150 @@ fn the_conductor_has_no_terminal_and_a_restart_ends_its_brain() {
     }
 }
 
-#[cfg(windows)]
+/// Kills the daemon outright: its own process only, nothing it started
+/// (a tree kill would end a brain it left behind and hide it).
 fn kill_hard(pid: u32) {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
-    // SAFETY: plain calls on a process this test started; the handle is
-    // closed.
-    unsafe {
-        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
-        assert!(!process.is_null(), "OpenProcess({pid})");
-        TerminateProcess(process, 9);
-        CloseHandle(process);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_TERMINATE, TerminateProcess,
+        };
+        // SAFETY: plain calls on a process this test started; the handle is
+        // closed.
+        unsafe {
+            let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            assert!(!process.is_null(), "OpenProcess({pid})");
+            TerminateProcess(process, 9);
+            CloseHandle(process);
+        }
     }
+    #[cfg(unix)]
+    {
+        // SAFETY: a signal to a process this test started.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    }
+}
+
+/// Kills a daemon outright when dropped (one held alive by a test hook,
+/// which no `serve stop` ends).
+struct KillOnDrop(u32);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        if pondlet_term::tree::is_alive(self.0) {
+            kill_hard(self.0);
+        }
+    }
+}
+
+/// No file of brain call `n` exists: no brain was started for it.
+#[track_caller]
+fn assert_no_brain(brains: &Path, n: usize, when: &str) {
+    let prefix = format!("brain-{n}.");
+    let stray: Vec<String> = std::fs::read_dir(brains)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(&prefix))
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "a brain was started {when} that nobody asked for ({stray:?}); what there is:\n{}",
+        what_there_is(&brain::path(brains, n, "pid"))
+    );
+}
+
+/// A daemon that is stopping asks its brain nothing more: the call the stop
+/// cut short is not asked again. (It was: "cut short" was taken for an
+/// unusable reply and retried, so a stopping daemon started a second brain;
+/// when the daemon exited first nothing ended it, and the restart test above
+/// read that stray brain's files as the next daemon's - CI run 48033698162.)
+/// The daemon is held alive once it is stopping (a test hook), so a second
+/// brain, if one were started, would show every time.
+fn a_stopping_daemon_asks_its_brain_nothing_more() {
+    let env = Env::new();
+    let brains = brain_dir(&env);
+    script(&brains, &["hang-tree"]);
+    env.write_team(&team(&brains, ""));
+    let (daemon, pids) = up_with(
+        &env,
+        &["dev", "reviewer"],
+        &[("PONDLET_SERVE_TEST_HOLD_STOP", "1")],
+    );
+    // A held daemon never stops on its own: killed however the test ends.
+    let _killed = KillOnDrop(daemon);
+    ctl(&env, "dev", "hold");
+    env.json(&["run", "build", "stopped while asked"]);
+    await_received(&env, "dev", "stopped while asked");
+    ctl(&env, "dev", "report over to you");
+    let brain_pid = pid_in(&brain::path(&brains, 1, "pid"));
+    let child = pid_in(&brain::path(&brains, 1, "child"));
+    user(&env).request(&Request::Stop).unwrap();
+    await_log_line(&env, "stopping held (test hook)");
+    assert_gone(brain_pid);
+    assert_gone(child);
+    let log = await_log_line(&env, "cut short");
+    let line = log.lines().find(|line| line.contains("cut short")).unwrap();
+    assert!(
+        line.contains("the daemon is stopping") && line.contains("not asked again"),
+        "{line}"
+    );
+    // Whatever would start a second brain has had the time to.
+    std::thread::sleep(Duration::from_secs(3));
+    let log = std::fs::read_to_string(env.config.join("serve.log")).unwrap();
+    assert!(
+        !log.contains("asking the conductor's brain (call 1, attempt 2"),
+        "{log}"
+    );
+    assert_no_brain(&brains, 2, "by a stopping daemon");
+    kill_hard(daemon);
+    assert_gone(daemon);
+    for pid in &pids {
+        assert_gone(*pid);
+    }
+    let _ = std::fs::remove_file(env.config.join("serve.json"));
+}
+
+/// A brain started in the instant a graceful stop begins (after the stop's
+/// sweep could have found it in a job) is ended, and waited for, before the
+/// daemon exits. A test hook holds the started brain before its job until
+/// the stop has begun. (Before, the daemon exited without waiting, and the
+/// brain - in no job, and on Unix in a process group nobody signals - ran
+/// on with nobody reading it.)
+fn a_brain_started_as_the_daemon_stops_goes_with_it() {
+    let env = Env::new();
+    let brains = brain_dir(&env);
+    script(&brains, &["hang"]);
+    env.write_team(&team(&brains, ""));
+    let (daemon, pids) = up_with(
+        &env,
+        &["dev", "reviewer"],
+        &[("PONDLET_TEST_PAUSE_BEFORE_JOB", "1")],
+    );
+    ctl(&env, "dev", "hold");
+    env.json(&["run", "build", "stopped as it starts"]);
+    await_received(&env, "dev", "stopped as it starts");
+    ctl(&env, "dev", "report over to you");
+    let brain_pid = held_before_job(&env);
+    env.stop_daemon();
+    assert_gone(daemon);
+    // Gone already: the daemon waited for it before it exited.
+    assert!(
+        !pondlet_term::tree::is_alive(brain_pid),
+        "the brain (pid {brain_pid}) outlived the daemon's graceful stop; its log:\n{}",
+        std::fs::read_to_string(env.config.join("serve.log")).unwrap_or_default()
+    );
+    for pid in &pids {
+        assert_gone(*pid);
+    }
+    let log = std::fs::read_to_string(env.config.join("serve.log")).unwrap();
+    assert!(
+        log.lines()
+            .any(|line| line.contains("cut short") && line.contains("not asked again")),
+        "{log}"
+    );
+    assert_no_brain(&brains, 2, "by a stopping daemon");
 }
 
 // ------------------------------------------------- what operating step 4 found

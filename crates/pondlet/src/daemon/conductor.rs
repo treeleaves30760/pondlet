@@ -861,7 +861,16 @@ impl Daemon {
         }
     }
 
-    /// Ends every brain call (the daemon is stopping).
+    /// How many brain calls are still in flight (registered: about to start
+    /// their process, or waiting on it), for a stop to wait on after it
+    /// ended them.
+    pub(super) fn brain_calls_left(&self) -> impl Fn() -> usize + Send + 'static {
+        let brains = Arc::clone(&self.brains);
+        move || lock(&brains).len()
+    }
+
+    /// Ends every brain call (the daemon is stopping). `stopping` is set
+    /// already, so no call starts a process after this sweep.
     pub(super) fn cancel_all_brains(&self) {
         let calls: Vec<Arc<Call>> = lock(&self.brains).values().cloned().collect();
         for call in calls {
@@ -908,6 +917,31 @@ impl Daemon {
                     return;
                 }
                 let Some(run) = ws.run.as_mut() else { return };
+                if outcome.cut_short {
+                    // Not an unusable reply: the daemon is stopping (a run
+                    // that ended is not current, above). Asking again would
+                    // start a brain the stop has already swept for.
+                    let reason = outcome.failure.clone().unwrap_or_default();
+                    runs::record(
+                        run,
+                        &RunRecord::BrainReplied {
+                            at_ms: now_ms(),
+                            call: job.call,
+                            attempt: job.attempt,
+                            reply: outcome.stdout.clone(),
+                            ok: false,
+                            error: Some(reason.clone()),
+                            took_ms,
+                        },
+                    );
+                    run.brain.in_flight = None;
+                    drop(registry);
+                    self.log(&format!(
+                        "{}: brain call {} of {} was {reason}; it is not asked again",
+                        job.workspace, job.call, job.run
+                    ));
+                    return;
+                }
                 runs::record(
                     run,
                     &RunRecord::BrainReplied {
@@ -1304,7 +1338,21 @@ impl Daemon {
             own: Mutex::new(None),
             cancelled: AtomicBool::new(false),
         });
-        lock(&self.brains).insert(job.workspace.clone(), Arc::clone(&call));
+        {
+            // Under the lock `cancel_all_brains` sweeps with, after a stop
+            // has set `stopping`: a call registered before the sweep is
+            // ended by it, and one that comes after starts nothing.
+            let mut brains = lock(&self.brains);
+            if self.stopping.load(Ordering::SeqCst) {
+                return BrainRun {
+                    stdout: String::new(),
+                    failure: Some("not started: the daemon is stopping".to_owned()),
+                    cut_short: true,
+                    stderr_file: None,
+                };
+            }
+            brains.insert(job.workspace.clone(), Arc::clone(&call));
+        }
         let result = self.run_process(job, &call);
         lock(&self.brains).remove(&job.workspace);
         result
@@ -1314,6 +1362,7 @@ impl Daemon {
         let failed = |failure: String| BrainRun {
             stdout: String::new(),
             failure: Some(failure),
+            cut_short: false,
             stderr_file: None,
         };
         let Some(program) = job.argv.first() else {
@@ -1348,6 +1397,7 @@ impl Daemon {
         };
         let pid = child.id();
         call.pid.store(pid, Ordering::SeqCst);
+        self.pause_before_job_for_test(&format!("{}: the brain", job.workspace), pid);
         // Its own process, before anything else: the child is not reaped
         // until the waiter below has it, so the pid is still the brain's.
         #[cfg(unix)]
@@ -1505,8 +1555,16 @@ impl Daemon {
         if truncated {
             stdout.push_str(&format!("\n[cut at {} KiB]", MAX_REPLY / 1024));
         }
-        let failure = if call.cancelled.load(Ordering::SeqCst) && !timed_out {
-            Some("cut short: the run ended or the daemon is stopping".to_owned())
+        let cut_short = call.cancelled.load(Ordering::SeqCst) && !timed_out;
+        let failure = if cut_short {
+            Some(
+                if self.stopping.load(Ordering::SeqCst) {
+                    "cut short: the daemon is stopping"
+                } else {
+                    "cut short: the run ended"
+                }
+                .to_owned(),
+            )
         } else if timed_out {
             Some(format!(
                 "no answer within {} s; the brain was ended",
@@ -1554,6 +1612,7 @@ impl Daemon {
         BrainRun {
             stdout,
             failure,
+            cut_short,
             stderr_file,
         }
     }
@@ -1563,6 +1622,9 @@ impl Daemon {
 struct BrainRun {
     stdout: String,
     failure: Option<String>,
+    /// The call was ended (or never started) because its run ended or the
+    /// daemon is stopping: not an unusable reply, and never asked again.
+    cut_short: bool,
     /// *(polish)* Where a failed call's whole stderr was kept.
     stderr_file: Option<String>,
 }

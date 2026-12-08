@@ -20,7 +20,9 @@ use pondlet::client::Client;
 use pondlet::protocol::{Request, ServerFrame};
 use pondlet_core::AgentState;
 use serde_json::Value;
-use support::{Env, Frames, QUICK, SLOW, assert_gone, path_str, stub_argv, toml_argv};
+use support::{
+    Env, Frames, QUICK, SLOW, assert_gone, held_before_job, path_str, stub_argv, toml_argv,
+};
 
 fn main() {
     support::stub::maybe_run();
@@ -81,6 +83,10 @@ fn main() {
         (
             "remove_leaves_nothing_running",
             remove_leaves_nothing_running,
+        ),
+        (
+            "a_command_started_as_the_daemon_stops_goes_with_it",
+            a_command_started_as_the_daemon_stops_goes_with_it,
         ),
         (
             "remove_while_an_event_runs_starts_no_queued_one",
@@ -1140,6 +1146,53 @@ fn remove_leaves_nothing_running() {
     );
     assert!(lock(&env)["mods"].as_array().unwrap().is_empty());
     env.stop_daemon();
+}
+
+/// A mod's command started in the instant a graceful stop begins (after the
+/// stop's sweep could have found it in a job) is ended, and waited for,
+/// before the daemon exits. A test hook holds the started command before
+/// its job until the stop has begun. (Before, the daemon exited without
+/// waiting, and the command - in no job, and on Unix in a process group
+/// nobody signals - ran on.)
+fn a_command_started_as_the_daemon_stops_goes_with_it() {
+    let env = Env::new();
+    let out = out_dir(&env, "late");
+    let dir = write_mod(
+        &env,
+        "late",
+        &[],
+        &format!(
+            "[[actions]]
+id = \"wait\"
+title = \"Wait\"
+contexts = [\"global\"]
+command = {}
+timeout = 600
+",
+            cmd("child", &out, None)
+        ),
+    );
+    let started = env.run_with(
+        &["serve", "start", "--json"],
+        &[("PONDLET_TEST_PAUSE_BEFORE_JOB", "1")],
+    );
+    assert_eq!(started.code, 0, "{started:#?}");
+    install(&env, &dir);
+    let mut runner = env.command(&["mod", "run", "late/wait", "--global", "--json"]);
+    runner
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = runner.spawn().unwrap();
+    let pid = held_before_job(&env);
+    env.stop_daemon();
+    // Gone already: the daemon waited for it before it exited.
+    assert!(
+        !pondlet_term::tree::is_alive(pid),
+        "the command (pid {pid}) outlived the daemon's graceful stop; its log:
+{}",
+        log_text(&env)
+    );
+    support::wait_child(&mut child, "mod run");
 }
 
 /// `mod remove` while one of the mod's event hooks runs and more of its

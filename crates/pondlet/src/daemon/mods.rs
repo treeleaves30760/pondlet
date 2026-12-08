@@ -167,7 +167,8 @@ pub(crate) struct Mods {
     /// The runnable mods of each workspace that is up.
     sets: Mutex<HashMap<String, Arc<Vec<Arc<Installed>>>>>,
     grants: Mutex<HashMap<String, Grant>>,
-    live: Mutex<HashMap<u64, Arc<Live>>>,
+    /// Shared with a stop, which waits for what is in it to end.
+    live: Arc<Mutex<HashMap<u64, Arc<Live>>>>,
     next: AtomicU64,
     panels: Mutex<HashMap<PanelKey, PanelRt>>,
     queues: Mutex<HashMap<(String, String), Queue>>,
@@ -630,6 +631,13 @@ impl Daemon {
             data.mods, data.event_mods, data.ended
         ));
         data
+    }
+
+    /// How many mod commands are still running (in the registry: started,
+    /// or about to start), for a stop to wait on after it ended them.
+    pub(super) fn mod_commands_left(&self) -> impl Fn() -> usize + Send + 'static {
+        let live = Arc::clone(&self.mods.live);
+        move || lock(&live).len()
     }
 
     /// Ends every mod's command (the daemon is stopping).
@@ -1920,6 +1928,7 @@ impl Daemon {
         self.mods.processes.fetch_add(1, Ordering::Relaxed);
         let pid = child.id();
         live.pid.store(pid, Ordering::SeqCst);
+        self.pause_before_job_for_test(&format!("mod {}: its command", installed.entry.id), pid);
         match ProcessTree::adopt(pid) {
             Ok(tree) => *lock(&live.tree) = Some(tree),
             Err(error) => self.log(&format!(
