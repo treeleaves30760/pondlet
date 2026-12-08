@@ -118,13 +118,12 @@ why an agent has no hooks; `m` on the conductor writes to its brain during a run
 6. **The documentation site is live** (since 2026-12-08): VitePress over `docs/` (tooling in
    `docs/package.json`, `docs/.vitepress/`; check with `cd docs && npm ci && npm run check`),
    served by GitHub Pages at <https://treeleaves30760.github.io/pondlet/>;
-   `.github/workflows/docs.yml` checks pull requests and deploys `main`. Still to do: the
-   site is not in Google Search Console (checked on 2026-12-08: the domain property
-   `treeleaves30760.com` there does not cover `treeleaves30760.github.io`). It needs a
-   URL-prefix property, verified by a file in `docs/public/`, and then `sitemap.xml`
-   submitted; the owner decides whether to add it. Bing Webmaster Tools is still to do too
-   (see "Later, noted while building the documentation site"). The documentation is English
-   only.
+   `.github/workflows/docs.yml` checks pull requests and deploys `main`. The site is a
+   verified property in Google Search Console and in Bing Webmaster Tools since 2026-12-08
+   (the two ownership files in `docs/public/`, which the site check requires), and its
+   `sitemap.xml` is submitted to both. Still to check: right after the submission Google
+   showed the sitemap as "couldn't fetch" (it answers 200 and is well formed; Bing was
+   processing it); look again after a day. The documentation is English only.
 7. **Left open by step 17:** a program that never turns bracketed paste on gets nothing typed
    (every agent CLI pondlet has hooks for turns it on; a plain shell as a team member does
    not): decide whether such a program may opt in by name in its team file. An agent with
