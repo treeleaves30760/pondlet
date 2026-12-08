@@ -321,7 +321,8 @@ holds a separator (`./run.sh`, `.\run.cmd`) is the mod's own file, resolved insi
 Every command runs:
 
 - in the mod's folder, with stdin closed, inside a process tree (a job object on Windows, a
-  process group elsewhere) that its timeout or the daemon's exit ends whole;
+  process group elsewhere) that its timeout or the daemon's stop ends whole (a stop waits for it
+  to be gone; a daemon killed outright ends it only on Windows);
 - with every `PONDLET_*` variable of the daemon's own environment removed, and these set:
 
 | Variable | What it holds |

@@ -227,14 +227,16 @@ balanced `{…}` with an `actions` key in its text:
 At most three actions. A refused action is logged with the rule that refused it, and the others
 are still performed. A reply that does not parse, a brain that exits non-zero, cannot start or
 passes its `timeout` (default 5 minutes, at most 30) is asked once more with the error; a second
-failure sets the run `blocked` - it still goes, and waits on you. The same actions twice on an
+failure sets the run `blocked` - it still goes, and waits on you. A call cut short because the
+daemon is stopping is not asked again. The same actions twice on an
 unchanged situation end the run `out-of-rounds`.
 
 Each brain call counts as a round. Its prompt and reply are in the run log (`pondlet run log`,
 or the file with `--json`); a failed call's whole stderr is kept in
 `<config>/workspaces/<id>/runs/<run>/brain-<call>-<attempt>.stderr`. The brain process is started
 without the daemon's agent credential, in the conductor's `cwd`, with no shell, and its process
-tree is ended when it answers, at its timeout, when the run ends and when the daemon stops.
+tree is ended when it answers, at its timeout, when the run ends and when the daemon stops (a
+stopping daemon starts no brain, and waits for the one it ended to be gone before it exits).
 
 The brain has been tested only with a stub that answers from a script. What `claude -p`,
 `codex exec` or `gemini -p` print in practice was not tried; a reply wrapped in prose or in a

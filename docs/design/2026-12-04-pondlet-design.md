@@ -1121,7 +1121,17 @@ start of each final message (`final: "…"`).
      workspace up (6.4), as any run cut short. The brain goes with the daemon: on a graceful stop
      it is ended explicitly; on Windows its job object ends it even when the daemon is killed.
      On Unix a daemon killed with `SIGKILL` cannot end it; it is left to finish on its own and
-     its answer is never read (not tested here: Unix was not run).
+     its answer is never read (not tested).
+     *(2026-12-08)* A call a stop (or the run's end) cut short is not an unusable reply and is
+     not asked again; it is recorded and logged as cut short. Once the daemon is stopping no
+     brain is started (checked under the lock the stop's sweep takes, so a call registered
+     before the sweep is ended by it and one after it starts nothing), and the stop waits - at
+     most 20 s - for every call it ended to be gone before the daemon exits, so a brain started
+     in the instant the stop began, not yet in its job, is ended and waited for too. Before,
+     the cut-short call was asked again and a second brain could start as the daemon exited,
+     in no job and never ended (CI run 48033698162). Left open: a daemon *killed outright* in
+     the few milliseconds between a brain's start and its job leaves that brain running; only
+     starting it suspended and resuming it once in its job would close that.
 
 ### 6.4 Workflows and runs
 
@@ -1623,7 +1633,10 @@ relative program with a separator (`./x`) is resolved inside the mod's folder, n
 4. **Running it without breaking section 7.** The daemon runs every command, in the mod's folder,
    with stdin closed, `PONDLET_*` from its own environment removed and the documented set added,
    inside a process tree (a job object on Windows, a process group elsewhere) that a timeout or
-   the daemon's exit kills whole. A mod should write **UTF-8**; output that is not valid UTF-8 is
+   the daemon's stop kills whole. *(2026-12-08)* No command starts once the daemon is stopping,
+   and a stop waits (at most 20 s) for the commands it ended to be gone before the daemon exits,
+   so one started in the instant the stop began, not yet in its job, is ended too. A daemon
+   killed outright ends them only on Windows (the job). A mod should write **UTF-8**; output that is not valid UTF-8 is
    read in the system's ANSI code page on Windows (what `cmd` and many Windows tools write into
    a pipe), and lossily as UTF-8 elsewhere. Output over 1 MiB is cut and says
    `[output cut at 1 MiB]`;

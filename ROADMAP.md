@@ -528,14 +528,12 @@ in the changelog. What it left:
 - **A person's keystrokes during a delivery wait up to a second** (the paste-echo wait) and
   are then written in order after its Enter; Ctrl-C is held the same way. Writing control
   bytes through at once would reopen the race for anything they edit, so it was not done.
-- **A rare failure in `tests/conductor.rs`, `the_conductor_has_no_terminal_and_a_restart_ends_its_brain`,
-  is not explained.** Seen twice in about 100 runs of it on a healthy machine, never on the
-  pristine merged tree in 30 (too few to call it new): once the second brain's child never
-  appeared, once the brain and its child outlived a daemon killed outright (which its job
-  object should prevent). Both are in the "killed outright" half. The daemon now logs a brain
-  it could not put in a job, and the test's waits print the brain folder and the daemon's log
-  when they fail, so the next occurrence says more. On the tree with step 9a merged it passed
-  50 runs of 50 (2026-12-04), so it is still unexplained and still open.
+- **A daemon killed outright can leave a brain or a mod's command that it had just started.**
+  Between starting the process and putting it in its job object (Windows) there are a few
+  milliseconds in which a `TerminateProcess` of the daemon leaves it in no job; on Unix a
+  `SIGKILL`ed daemon never ends either (nothing closes a process group with it). Closing the
+  Windows gap needs the process started suspended and resumed once in its job. A graceful stop
+  has no such gap: it starts nothing once stopping and waits for what it ended.
 - **The conductor answers the user only during a run.** Outside one, `send <conductor>` is
   refused; whether the brain should also be asked outside a run is still the owner's open
   question below.
