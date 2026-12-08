@@ -1126,8 +1126,9 @@ start of each final message (`final: "…"`).
      not asked again; it is recorded and logged as cut short. Once the daemon is stopping no
      brain is started (checked under the lock the stop's sweep takes, so a call registered
      before the sweep is ended by it and one after it starts nothing), and the stop waits - at
-     most 20 s - for every call it ended to be gone before the daemon exits, so a brain started
-     in the instant the stop began, not yet in its job, is ended and waited for too. Before,
+     most 20 s - for every call it ended to be gone, and its outcome recorded, before the daemon
+     exits, so a brain started in the instant the stop began, not yet in its job, is ended and
+     waited for too. Before,
      the cut-short call was asked again and a second brain could start as the daemon exited,
      in no job and never ended (CI run 48033698162). Left open: a daemon *killed outright* in
      the few milliseconds between a brain's start and its job leaves that brain running; only

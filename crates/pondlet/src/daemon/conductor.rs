@@ -862,8 +862,8 @@ impl Daemon {
     }
 
     /// How many brain calls are still in flight (registered: about to start
-    /// their process, or waiting on it), for a stop to wait on after it
-    /// ended them.
+    /// their process, waiting on it, or recording what it came to), for a
+    /// stop to wait on after it ended them.
     pub(super) fn brain_calls_left(&self) -> impl Fn() -> usize + Send + 'static {
         let brains = Arc::clone(&self.brains);
         move || lock(&brains).len()
@@ -893,7 +893,10 @@ impl Daemon {
         loop {
             guard.call = job.call;
             let started = Instant::now();
-            let outcome = self.run_brain(&job);
+            // Held until this attempt's outcome is recorded and logged: a
+            // stop waits for it, so what the run's record says is written
+            // before the daemon exits.
+            let (outcome, _registered) = self.run_brain(&job);
             let took_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             let decision = match outcome.failure.clone() {
                 Some(failure) => Err(failure),
@@ -1036,6 +1039,26 @@ impl Daemon {
                     return;
                 }
             }
+        }
+    }
+}
+
+/// A brain call in the daemon's registry of calls in flight, which a stop
+/// sweeps and then waits on; dropping it takes the call out.
+struct Registered {
+    daemon: Arc<Daemon>,
+    workspace: String,
+    call: Arc<Call>,
+}
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        let mut brains = lock(&self.daemon.brains);
+        if brains
+            .get(&self.workspace)
+            .is_some_and(|call| Arc::ptr_eq(call, &self.call))
+        {
+            brains.remove(&self.workspace);
         }
     }
 }
@@ -1328,8 +1351,10 @@ impl Daemon {
     }
 
     /// Starts the brain, feeds it the prompt, reads its answer; ends its
-    /// whole process tree when it is done, times out or is cancelled.
-    fn run_brain(&self, job: &Job) -> BrainRun {
+    /// whole process tree when it is done, times out or is cancelled. The
+    /// call stays registered (a stop waits for it) until the returned
+    /// [`Registered`] is dropped, once its outcome is recorded.
+    fn run_brain(self: &Arc<Self>, job: &Job) -> (BrainRun, Option<Registered>) {
         self.wakes_brain.fetch_add(1, Ordering::Relaxed);
         let call = Arc::new(Call {
             run: job.run.clone(),
@@ -1344,18 +1369,22 @@ impl Daemon {
             // ended by it, and one that comes after starts nothing.
             let mut brains = lock(&self.brains);
             if self.stopping.load(Ordering::SeqCst) {
-                return BrainRun {
+                let run = BrainRun {
                     stdout: String::new(),
                     failure: Some("not started: the daemon is stopping".to_owned()),
                     cut_short: true,
                     stderr_file: None,
                 };
+                return (run, None);
             }
             brains.insert(job.workspace.clone(), Arc::clone(&call));
         }
-        let result = self.run_process(job, &call);
-        lock(&self.brains).remove(&job.workspace);
-        result
+        let registered = Registered {
+            daemon: Arc::clone(self),
+            workspace: job.workspace.clone(),
+            call: Arc::clone(&call),
+        };
+        (self.run_process(job, &call), Some(registered))
     }
 
     fn run_process(&self, job: &Job, call: &Arc<Call>) -> BrainRun {
