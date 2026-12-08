@@ -31,11 +31,13 @@ Steps 5, 6 (TUI and layouts) and 8 were built side by side from `step4-accepted`
 three-way into this tree; so were the polish package (both halves) and step 9a (built from
 `step5-accepted`, merged onto `polished-568`).
 
-**Now:** nothing is being built in this tree; the website (`../pondlet-website`) is, and the
-documentation site waits for review on `wp/docs-site` (Next, 6). The owner
-answered the open questions on 2026-12-05: the decisions made while he was away stand, the
-source is public (no release), Codex may be started for simple tests inside the workspace
-folder, and the website has started.
+**Now:** nothing is being built in this tree (stage wrap-up, 2026-12-08). `main` is `648091a`,
+green in CI on Windows, Linux and macOS. The documentation site is live from `docs/` at
+<https://treeleaves30760.github.io/pondlet/>; the website (`../pondlet-website`) is live at
+<https://pondlet-website.pages.dev> and is still being worked on. The owner answered the open
+questions on 2026-12-05 and 2026-12-07: the decisions made while they were away stand, the
+source is public (no release, no tag), Codex may be started for simple tests (since 2026-12-08
+also in a temporary folder outside the workspace), and the website has its own repository.
 
 **Last: step 17** (accepted) - what two runs with the real Codex CLI turned up. The one that
 matters most: Enter is pressed only once the agent's screen shows the text pondlet typed. The
@@ -108,20 +110,17 @@ why an agent has no hooks; `m` on the conductor writes to its brain during a run
 4. **Fetch a real mod from GitHub once** (`pondlet mod install owner/repo@ref`): the tests use a
    local repository through a debug-only override, so the `https://github.com/` path itself has
    not been run. Only the owner can decide to touch the network.
-5. **The website is being built** in `../pondlet-website` (the owner said to start on
-   2026-12-05). It must show the real product; its captures still come from stand-in programs,
-   so a capture of a team of real agent CLIs is owed to it now that Codex runs. The
-   documentation is English only; the site carries the Traditional Chinese.
-6. **The documentation site is built and waits for review** (branch `wp/docs-site`, not
-   merged, not deployed): VitePress over `docs/` as it is (tooling in `docs/package.json`,
-   `docs/.vitepress/`), to be served by GitHub Pages at
-   <https://treeleaves30760.github.io/pondlet/>; `.github/workflows/docs.yml` checks pull
-   requests and deploys `main`. To go live, in this order: merge; Settings > Pages > Source
-   "GitHub Actions"; run the `docs` workflow on `main` (it has never run); then add the site to
-   Google Search Console and Bing Webmaster Tools as a URL-prefix property and submit
-   `sitemap.xml` (see "Later, noted while building the documentation site"). The front matter
-   it added to nine pages was reasoned against `tests/docs.rs`, not run: `cargo` was not run in
-   that package, so CI's `cargo test` on the branch is the first proof.
+5. **The website** is its own repository (`../pondlet-website`, deployed since 2026-12-08). It
+   must show the real product; its captures still come from stand-in programs, so a capture of
+   a team of real agent CLIs is owed to it now that Codex runs (in a neutral temporary folder,
+   the output never edited). The site carries the Traditional Chinese.
+6. **The documentation site is live** (since 2026-12-08): VitePress over `docs/` (tooling in
+   `docs/package.json`, `docs/.vitepress/`; check with `cd docs && npm ci && npm run check`),
+   served by GitHub Pages at <https://treeleaves30760.github.io/pondlet/>;
+   `.github/workflows/docs.yml` checks pull requests and deploys `main`. Still to do, by the
+   owner: add the site to Google Search Console and Bing Webmaster Tools as a URL-prefix
+   property and submit `sitemap.xml` (see "Later, noted while building the documentation
+   site"). The documentation is English only.
 7. **Left open by step 17:** a program that never turns bracketed paste on gets nothing typed
    (every agent CLI pondlet has hooks for turns it on; a plain shell as a team member does
    not): decide whether such a program may opt in by name in its team file. An agent with
