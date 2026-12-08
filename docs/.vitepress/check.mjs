@@ -36,7 +36,11 @@ function walk(dir, out = []) {
 }
 
 const files = walk(dist).map((path) => relative(dist, path).split(sep).join('/'))
-const pages = files.filter((file) => file.endsWith('.html'))
+// public/google4bf4b65c8109055b.html and public/BingSiteAuth.xml prove ownership of the site to
+// Google Search Console and Bing Webmaster Tools; they must not be removed. The first is not a
+// page: it is left out of the page checks and must not be in the sitemap.
+const OWNERSHIP = ['google4bf4b65c8109055b.html', 'BingSiteAuth.xml']
+const pages = files.filter((file) => file.endsWith('.html') && !OWNERSHIP.includes(file))
 const read = (file) => readFileSync(join(dist, file), 'utf8')
 const decode = (text) =>
   text
@@ -143,6 +147,10 @@ for (const page of contentPages) {
   if (!listed.has(page)) problem(`sitemap: ${page} is not listed`)
 }
 if (listed.has('404.html')) problem('sitemap: lists the 404 page')
+for (const file of OWNERSHIP) {
+  if (!files.includes(file)) problem(`${file} (a search engine's proof of ownership) is missing`)
+  if (listed.has(file)) problem(`sitemap: lists ${file}`)
+}
 if (files.some((file) => file.startsWith('design/') || /pondlet-design/.test(file))) {
   problem('a page of docs/design/ was built')
 }
