@@ -3,7 +3,8 @@
 What should be built next, in order. Finished work leaves this file; its record is the
 development changelog. The design this follows is `docs/design/2026-12-04-pondlet-design.md`.
 
-pondlet is pre-alpha. The source is public; no release is published.
+pondlet is pre-alpha. The source is public; no release is published yet (see "The first
+release" below).
 
 ## Build order
 
@@ -34,9 +35,9 @@ three-way into this tree; so were the polish package (both halves) and step 9a (
 **Now:** nothing is being built in this tree (stage wrap-up, 2026-12-08). `main` is `648091a`,
 green in CI on Windows, Linux and macOS. The documentation site is live from `docs/` at
 <https://treeleaves30760.github.io/pondlet/>; the website (`../pondlet-website`) is live at
-<https://pondlet-website.pages.dev> and is still being worked on. The owner answered the open
+<https://pondlet.treeleaves30760.com> and is still being worked on. The owner answered the open
 questions on 2026-12-05 and 2026-12-07: the decisions made while they were away stand, the
-source is public (no release, no tag), Codex may be started for simple tests (since 2026-12-08
+source is public (no release yet: see "The first release"), Codex may be started for simple tests (since 2026-12-08
 also in a temporary folder outside the workspace), and the website has its own repository.
 
 **Last: step 17** (accepted) - what two runs with the real Codex CLI turned up. The one that
@@ -140,6 +141,33 @@ why an agent has no hooks; `m` on the conductor writes to its brain during a run
    (pairmux's own terminal sessions and hand-over to a person) is worth judging once the page
    and the TUI, which already let a person watch and type into an agent's terminal, are
    accepted. Independent of everything above; can be built beside it.
+
+## The first release
+
+The owner said on 2026-12-08 that pondlet may be published as a release once it is complete.
+What "complete" means here is the coordinator's proposal, for the owner to correct; until every
+line is done or the owner strikes it, no tag is pushed and no release is published. The same
+rule as alc holds: a release only after a run with a real Codex CLI was found right.
+
+1. **A release pipeline.** A tag builds archives for Windows, Linux and macOS (x86_64, and
+   aarch64 for macOS) with checksums and release notes, from the commit CI passed on; the
+   version leaves `0.0.1` (0.1.0 proposed). The way to install it is one that was run from a
+   clean machine or runner, not only written down.
+2. **The packaged binary walks the getting-started page on all three platforms.** A CI job
+   takes the archive it built (not `cargo test`), and runs `init`, `check`, `up`, a workflow
+   run to its end, `ls`, `down` with stand-in agents, on Windows, Linux and macOS. This stands
+   in for "nobody has operated pondlet by hand on Linux or macOS" as far as a machine can; a
+   person's pass there is still wanted and its absence is said in the release notes.
+3. **A real Codex team, end to end, on the release candidate:** the briefing under the Enter
+   rule, `pondlet report` called by Codex itself, a wire, a workflow run to its end, and the
+   page and the TUI watching it (every Codex precaution in the workspace rules applies).
+4. **The TUI operated by a person in a real terminal window** (Windows Terminal at least).
+5. **`pondlet mod install owner/repo@ref` run once against GitHub itself.**
+6. **Every entry under "Still to find out" and "Open questions for the owner" is closed or
+   written into the release notes as a known limit.**
+7. **The documentation and the website change in the same pass:** an install command that
+   works, the version, what "pre-alpha" still means; the website's "no install command: there
+   is no release" is revisited; nothing is claimed that the release does not do.
 
 ## What steps 5 and 6 start from
 
