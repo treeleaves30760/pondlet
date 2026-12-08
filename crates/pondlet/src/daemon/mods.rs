@@ -1789,6 +1789,22 @@ impl Daemon {
             // event worker could start the next queued event of a mod being
             // removed while its folder is deleted.
             let mut running = lock(&self.mods.live);
+            // The same for a stop: `stopping` is set before `mods_shutdown`
+            // ends what is in this registry under this lock, so a command
+            // that gets here after that sweep starts nothing. Without this a
+            // start that passed its caller's look at `stopping` just before
+            // the stop was never ended, and on Unix (nothing closes a
+            // process group with the daemon) it outlived the daemon.
+            if self.stopping.load(Ordering::SeqCst) {
+                drop(running);
+                lock(&self.mods.grants).remove(&token);
+                return Outcome {
+                    result: "cancelled".to_owned(),
+                    error: Some("not started: the daemon is stopping".to_owned()),
+                    took_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    ..Outcome::default()
+                };
+            }
             if !still_installed(&self.config_dir, entry) {
                 drop(running);
                 lock(&self.mods.grants).remove(&token);

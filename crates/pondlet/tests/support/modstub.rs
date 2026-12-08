@@ -97,6 +97,10 @@ pub fn maybe_run() {
             append(&out.join("events.jsonl"), &format!("{line}\n"));
             let ms: u64 = arg.and_then(|ms| ms.parse().ok()).unwrap_or(0);
             std::thread::sleep(Duration::from_millis(ms));
+            // Ended on its own (not killed): a test that checks what a stop
+            // ended leaves this pid out, as Windows may already have given
+            // it to another process.
+            append(&out.join("finished"), &format!("{}\n", std::process::id()));
         }
         "count" => {
             let path = out.join("count");

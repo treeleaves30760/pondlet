@@ -837,8 +837,20 @@ fn a_slow_event_mod_never_delays_the_change_and_its_queue_is_bounded() {
     assert!(wakes["mod_processes"].as_u64().unwrap() <= 17, "{wakes:#}");
     let log = log_text(&env);
     assert!(log.contains("mod slowpoke: dropped"), "{log}");
-    // Stopping the daemon ends the one running.
-    let running = pids(&out);
+    // Stopping the daemon ends the one running. Only the commands that have
+    // not ended on their own are checked: the pid of one that ended seconds
+    // ago may already belong to another process (Windows reuses pids soon:
+    // 11 of 200 short processes in a row here got a pid used before), and
+    // that process may run for minutes.
+    let finished = std::fs::read_to_string(out.join("finished")).unwrap_or_default();
+    let finished: Vec<u32> = finished
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect();
+    let running: Vec<u32> = pids(&out)
+        .into_iter()
+        .filter(|pid| !finished.contains(pid))
+        .collect();
     env.stop_daemon();
     for pid in running {
         assert_gone(pid);
